@@ -2317,6 +2317,21 @@ setTimeout(syncSheet, 15000);
 const SYNC_INTERVAL = 30000;
 setInterval(syncSheet, SYNC_INTERVAL);
 
+// Booking extension is isolated in its own database and route namespace.
+// A booking initialization failure must not take down existing assessments.
+try {
+  const { createBookingPortal } = require('./lib/booking-portal');
+  const { operationalBlocks } = require('./lib/booking-sheet-guard');
+  const bookingDb = new Database(path.join(path.dirname(DB_PATH), 'booking.db'));
+  app.use('/api/booking', createBookingPortal({ db: bookingDb, users: db,
+    sameOrigin: requireSameOrigin, loginRateLimit, bcrypt,
+    externalSchedule: tutors => operationalBlocks(tutors, sheetDataCache, lastSync),
+  }));
+} catch (error) {
+  console.error('Booking portal initialization failed:', error.message);
+  app.use('/api/booking', (req, res) => res.status(503).json({ error: 'Booking portal temporarily unavailable. Existing assessments remain available.' }));
+}
+
 const PORT = process.env.PORT || 3000;
 app.listen(PORT, () => {
   console.log(`Server running at http://localhost:${PORT}`);

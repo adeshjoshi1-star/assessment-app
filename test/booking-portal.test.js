@@ -1,0 +1,111 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const express = require('express');
+const Database = require('better-sqlite3');
+const bcrypt = require('bcrypt');
+const ExcelJS = require('exceljs');
+const { createBookingPortal } = require('../lib/booking-portal');
+const { convertRows, template, readWorkbook } = require('../lib/booking-import');
+const { operationalBlocks, sheetStart } = require('../lib/booking-sheet-guard');
+
+async function harness(t) {
+  const db = new Database(':memory:'), users = new Database(':memory:');
+  users.exec("CREATE TABLE users(id INTEGER PRIMARY KEY, name TEXT, role TEXT); INSERT INTO users VALUES(1,'Admin','admin'),(2,'Tutor A','teacher'),(3,'Tutor B','teacher');");
+  const app=express();app.use(express.json());
+  // Only this disposable test harness uses a header to select a test session.
+  app.use((req,res,next)=>{req.session={userId:Number(req.get('test-user'))||null, bookingAgent:req.get('test-agent')};next();});
+  let external={blocks:[],warnings:[],ready:true};
+  app.use('/api/booking',createBookingPortal({db,users,bcrypt,externalSchedule:()=>external,
+    sameOrigin:(req,res,next)=>req.get('origin')==='https://evil.example'?res.status(403).end():next(),
+    loginRateLimit:(req,res,next)=>next()}));
+  const server=await new Promise(resolve=>{const s=app.listen(0,'127.0.0.1',()=>resolve(s));});
+  t.after(()=>{server.close();db.close();users.close();});
+  const url=`http://127.0.0.1:${server.address().port}/api/booking`;
+  async function call(path,method='GET',body,actor='1') {
+    const response=await fetch(url+path,{method,headers:{'Content-Type':'application/json','test-user':actor},body:body?JSON.stringify(body):undefined});
+    return {status:response.status,data:await response.json()};
+  }
+  return {db,users,call,url,setExternal(value){external=value;}};
+}
+const start='2090-01-01T10:00:00+05:30', end='2090-01-01T10:45:00+05:30';
+test('bcrypt accepts existing v5 hashes after the dependency upgrade',async()=>{
+  const legacy='$2b$10$oAb.2nX8yyn6VQgWvGw.oubPrjQjlJwrq/zkwZQKN6x0M10hFsBii';
+  assert.equal(await bcrypt.compare('Regression password 123!',legacy),true);
+  assert.equal(await bcrypt.compare('Wrong password',legacy),false);
+});
+test('tutors manage only their own availability and cannot expose another schedule',async t=>{
+  const h=await harness(t);await setup(h);
+  const added=await h.call('/availability','POST',{tutorId:'3',start,end},'2');
+  assert.equal(added.status,200);
+  const mine=(await h.call('/state','GET',null,'2')).data;
+  assert.ok(mine.availability.every(a=>a.tutorId==='2'));
+  assert.equal(mine.availability.length,2);
+  assert.deepEqual((await h.call('/state','GET',null,'3')).data.availability,[]);
+  const id=mine.availability[1].id;
+  assert.equal((await h.call(`/availability/${id}`,'DELETE',null,'3')).status,400);
+  assert.equal((await h.call(`/availability/${id}`,'DELETE',null,'2')).status,200);
+});
+async function setup(h) {
+  assert.equal((await h.call('/tutors','POST',{id:'2',type:'demo',languages:['Hindi'],minAge:5,maxAge:12})).status,200);
+  assert.equal((await h.call('/availability','POST',{tutorId:'2',start,end})).status,200);
+  assert.equal((await h.call('/slots','POST',{day:'2090-01-01',startTime:'10:00',duration:45,capacity:2,language:'Hindi',minAge:5,maxAge:12})).status,200);
+  return (await h.call('/state')).data.slots[0].id;
+}
+test('routes deny unauthenticated, tutor-admin escalation and other tutor data',async t=>{
+  const h=await harness(t);await setup(h);
+  assert.equal((await h.call('/state','GET',null,'')).status,401);
+  assert.equal((await h.call('/agents','POST',{name:'Oops'},'2')).status,403);
+  assert.equal((await h.call('/bookings','POST',{},'2')).status,403);
+  assert.equal((await h.call('/blocks','POST',{tutorId:'3',start,end,kind:'unavailable',reason:'Private appointment'},'2')).status,200);
+  const other=(await h.call('/state','GET',null,'3')).data;
+  assert.deepEqual(other.blocks,[]);
+  assert.equal((await h.call('/state')).data.blocks[0].tutorId,'2');
+  assert.equal((await h.call('/state')).data.blocks[0].reason,'Private appointment');
+});
+test('simultaneous requests cannot overbook and retries are idempotent',async t=>{
+  const h=await harness(t),slotId=await setup(h);
+  const booking={id:'request-one-123456',slotId,age:8,studentName:'Test student',phone:'+919111111111'};
+  const results=await Promise.all([h.call('/bookings','POST',booking),h.call('/bookings','POST',{...booking,id:'request-two-123456',phone:'+919222222222'})]);
+  assert.deepEqual(results.map(r=>r.status).sort(),[200,400]);
+  const saved=(await h.call('/state')).data.bookings[0];
+  assert.equal((await h.call('/bookings','POST',{...booking,id:saved.id})).status,200);
+  assert.equal((await h.call('/state')).data.bookings.length,1);
+  assert.equal((await h.call('/state')).data.slots.length,0);
+  assert.equal((await h.call(`/bookings/${saved.id}/cancel`,'POST',{reason:'Test cancellation'})).status,200);
+  assert.equal((await h.call('/state')).data.slots.length,1);
+});
+test('stale operational schedule pauses bookings and blocks are enforced',async t=>{
+  const h=await harness(t),slotId=await setup(h);
+  h.setExternal({blocks:[],warnings:['Stale'],ready:false});
+  assert.equal((await h.call('/state')).data.slots.length,0);
+  assert.equal((await h.call('/bookings','POST',{id:'request-fresh-12345',slotId,age:8,studentName:'Test',phone:'+919333333333'})).status,400);
+});
+test('Excel preview never writes, detects updates, rejects stale apply',async t=>{
+  const h=await harness(t);await setup(h);
+  const workbook=new ExcelJS.Workbook(),sheet=workbook.addWorksheet('availability');
+  sheet.addRow(['ID','Tutor ID','Date From','Date To','Weekdays','Start IST','End IST']);
+  sheet.addRow(['weekly-a','2','2090-01-02','2090-01-03','','10:00','11:00']);
+  const bytes=await workbook.xlsx.writeBuffer();
+  const result=await fetch(h.url+'/import/availability/preview',{method:'POST',headers:{'Content-Type':'application/octet-stream','test-user':'1'},body:bytes});
+  assert.equal(result.status,200);const preview=await result.json();assert.equal(preview.changes.length,2);
+  assert.equal((await h.call('/state')).data.availability.length,1);
+  assert.equal((await h.call('/import/apply','POST',{token:preview.token})).status,200);
+  assert.equal((await h.call('/state')).data.availability.length,3);
+  const result2=await fetch(h.url+'/import/availability/preview',{method:'POST',headers:{'Content-Type':'application/octet-stream','test-user':'1'},body:bytes});
+  const preview2=await result2.json();assert.ok(preview2.changes.every(c=>c.action==='unchanged'));
+  await h.call('/availability','POST',{tutorId:'2',start:'2090-02-02T10:00:00+05:30',end:'2090-02-02T11:00:00+05:30'});
+  assert.equal((await h.call('/import/apply','POST',{token:preview2.token})).status,400);
+});
+test('recurring imports validate identities, weekday and overnight times',async()=>{
+  const result=convertRows([{'ID':'batch','Tutor ID':'2','Date From':'2090-01-01','Date To':'2090-01-01',Weekdays:'','Start IST':'23:30','End IST':'00:15',Reason:'Batch'}],'batches');
+  assert.equal(result.errors.length,0);assert.equal(result.records[0].end,'2090-01-02T00:15:00+05:30');
+  assert.equal(convertRows([{'ID':'x','Tutor ID':'2','Date From':'2090-02-31','Start IST':'10:00','End IST':'11:00'}],'availability').errors.length,1);
+  for(const kind of ['tutors','availability','batches'])assert.deepEqual((await readWorkbook(await template(kind),kind)).records,[]);
+});
+test('operational sheet guard handles IST, future demos, old rows and stale sync',()=>{
+  const now=Date.parse('2026-11-28T08:00:00+05:30');
+  assert.equal(sheetStart({date:'11/29/2026',time:'10:00 AM'}),'2026-11-29T10:00:00+05:30');
+  const result=operationalBlocks([{id:'2',name:'Tutor A'}],[{row:1,tutor_name:'Tutor A',date:'11/29/2026',time:'10:00 AM'},{row:2,tutor_name:'Tutor A',date:'01/01/2020',time:'bad'}],new Date(now).toISOString(),now);
+  assert.equal(result.blocks.length,1);assert.equal(result.ready,true);
+  assert.equal(operationalBlocks([],[],null,now).ready,false);
+});

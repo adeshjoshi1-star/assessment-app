@@ -1,5 +1,7 @@
 node_modules/
 data.db
 data.db*
+booking.db*
+*.test.db*
 *.log
 google-credentials.json

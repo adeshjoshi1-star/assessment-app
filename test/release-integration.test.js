@@ -1,0 +1,31 @@
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const {spawn}=require('node:child_process');
+const fs=require('node:fs');
+const os=require('node:os');
+const path=require('node:path');
+const net=require('node:net');
+test('release server preserves admin login, assessment guards and tutor login',async t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'booking-regression-'));
+  const port=await new Promise(resolve=>{const s=net.createServer().listen(0,'127.0.0.1',()=>{const p=s.address().port;s.close(()=>resolve(p));});});
+  const root=path.resolve(__dirname,'..');
+  const child=spawn(process.execPath,['server.js'],{cwd:root,env:{PATH:process.env.PATH,PORT:String(port),DB_PATH:path.join(dir,'data.db'),ALLOW_DB_BOOTSTRAP:'true',SESSION_SECRET:'disposable-regression-session-secret',ADMIN_EMAIL:'qa@example.invalid',ADMIN_PASSWORD:'Regression password 123!',SHADOW_READ_ONLY_SHEETS:'true'}});
+  t.after(async()=>{child.kill();await new Promise(r=>child.once('exit',r));fs.rmSync(dir,{recursive:true,force:true});});
+  await new Promise((resolve,reject)=>{let output='';const timer=setTimeout(()=>reject(new Error('Startup timeout')),10000);child.stdout.on('data',b=>{output+=b;if(output.includes('Server running')){clearTimeout(timer);resolve();}});child.stderr.on('data',()=>{});child.once('exit',code=>{clearTimeout(timer);reject(new Error('Server exited '+code));});});
+  let cookie='';
+  async function call(url,method='GET',body){const r=await fetch(`http://127.0.0.1:${port}${url}`,{method,headers:{'Content-Type':'application/json','X-Forwarded-Proto':'https',Cookie:cookie},body:body?JSON.stringify(body):undefined});if(r.headers.get('set-cookie'))cookie=r.headers.get('set-cookie').split(';')[0];return {status:r.status,data:await r.json()};}
+  assert.equal((await call('/api/health')).status,200);
+  assert.equal((await call('/api/assessments')).status,401);
+  assert.equal((await call('/api/login','POST',{email:'qa@example.invalid',password:'Regression password 123!'})).status,200);
+  assert.equal((await call('/api/me')).data.role,'admin');
+  assert.equal((await call('/api/booking/me')).data.user.role,'admin');
+  assert.equal((await call('/api/assessments')).status,200);
+  assert.equal((await call('/api/assessments','POST',{})).status,400);
+  const tutors=await call('/api/admin/tutors');assert.equal(tutors.status,200);
+  const Database=require('better-sqlite3'),db=new Database(path.join(dir,'data.db'));
+  const tutor=db.prepare("SELECT name,code FROM users WHERE role='teacher' LIMIT 1").get();db.close();
+  await call('/api/logout','POST');cookie='';
+  assert.equal((await call('/api/tutor/login','POST',{tutor_name:tutor.name,code:tutor.code})).status,200);
+  assert.equal((await call('/api/booking/me')).data.user.role,'teacher');
+  assert.equal((await call('/api/admin/tutors')).status,403);
+});
