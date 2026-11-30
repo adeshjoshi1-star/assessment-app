@@ -1198,6 +1198,7 @@ async function syncSheet() {
       if (!normalized) continue;
       const entry = {
         row: i + 1,
+        sheet_status: (r[0] || '').trim(),
         slot: (r[2] || '').trim(),
         date: (r[6] || '').trim(),
         time: (r[7] || '').trim(),
@@ -1396,7 +1397,7 @@ app.get('/api/sheet-tutor/:name', requireAuth, (req, res) => {
       return words.some(w => w.length > 1 && sn.includes(w));
     });
   }
-  const safe = entries.map(({ phone, ...rest }) => rest);
+  const safe = entries.filter(require('./public/demo-order').visibleToTutor).map(({ phone, ...rest }) => rest);
   res.json(safe.sort(require('./public/demo-order').compare));
 });
 

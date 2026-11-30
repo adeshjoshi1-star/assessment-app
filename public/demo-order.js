@@ -24,13 +24,16 @@
     return (x === null ? 0 : x - y) || Number(a.row) - Number(b.row);
   }
   function pending(e) {
-    return !e.has_assessment && !/cancel|not done|not conducted/i.test(e.demo_status || '');
+    return visibleToTutor(e) && !e.has_assessment && !/cancel|not done|not conducted/i.test(e.demo_status || '');
+  }
+  function visibleToTutor(e) {
+    return String(e.sheet_status || '').trim().toLowerCase() !== 'rescheduled';
   }
   function overdue(e, now = Date.now()) {
     const t = timestamp(e);
     return pending(e) && t !== null && t + 45 * 60000 <= now;
   }
-  const api = { timestamp, compare, pending, overdue };
+  const api = { timestamp, compare, pending, overdue, visibleToTutor };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.DemoOrder = api;
 })(typeof window !== 'undefined' ? window : this);

@@ -1,6 +1,19 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const {timestamp,compare,pending,overdue}=require('../public/demo-order');
+test('column A rescheduled rows are hidden even when stored demo status differs',()=>{
+ const {visibleToTutor}=require('../public/demo-order');
+ for(const sheet_status of ['Rescheduled',' RESCHEDULED ','rescheduled']) {
+  const e={sheet_status,demo_status:'Demo Done',has_assessment:true};
+  assert(!visibleToTutor(e));assert(!pending(e));
+ }
+ for(const sheet_status of ['New','Converted','Demo Done','','Not Rescheduled'])assert(visibleToTutor({sheet_status}));
+ const rows=[{row:1,sheet_status:'Rescheduled'},{row:2,sheet_status:'New'}];
+ assert.deepEqual(rows.filter(visibleToTutor).map(e=>e.row),[2]);
+ const server=require('node:fs').readFileSync(require('node:path').join(__dirname,'../server.js'),'utf8');
+ assert(server.includes("sheet_status: (r[0] || '').trim()"));
+ assert(server.includes("entries.filter(require('./public/demo-order').visibleToTutor)"));
+});
 test('tutor rendering sorts actual dates and filters pending without altering row identity',async()=>{
  const fs=require('node:fs'), vm=require('node:vm');
  const html=fs.readFileSync(require('node:path').join(__dirname,'../public/tutor-view.html'),'utf8');
@@ -33,4 +46,3 @@ test('pending and overdue do not flag completed, cancelled or future demos',()=>
  for(const status of ['Demo Cancelled','Demo Not Done'])assert(!pending({...e,demo_status:status}));
  assert(!pending({...e,has_assessment:true}));assert(!overdue({...e,time:''},t));
 });
-

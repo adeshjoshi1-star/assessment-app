@@ -321,7 +321,7 @@
           const error = await res.json().catch(() => ({}));
           throw new Error(error.error || `Unable to load demos (${res.status})`);
         }
-        const allEntries = (await res.json()).sort(DemoOrder.compare);
+        const allEntries = (await res.json()).filter(DemoOrder.visibleToTutor).sort(DemoOrder.compare);
         const pendingCount = allEntries.filter(DemoOrder.pending).length;
         const overdueCount = allEntries.filter(e => DemoOrder.overdue(e)).length;
         document.getElementById('demoFilters').style.display = 'block';
