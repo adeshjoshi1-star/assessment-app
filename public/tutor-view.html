@@ -70,6 +70,13 @@
           <button class="btn btn-secondary btn-sm" id="logoutBtn"><i class="fas fa-sign-out-alt"></i> Logout</button>
         </div>
 
+        <div id="demoFilters" style="display:none;margin-bottom:16px">
+          <label for="demoFilter">Show demos: </label>
+          <select id="demoFilter"><option value="all">All — date and time order</option><option value="pending">Pending assessments</option><option value="overdue">Overdue assessments</option></select>
+          <button id="refreshDemos" class="btn btn-secondary btn-sm">Refresh</button>
+          <p id="assessmentSummary" role="status"></p>
+          <small>Times are IST. Overdue means the 45-minute demo has ended without an assessment; cancelled/not-done demos are excluded.</small>
+        </div>
         <div class="table-wrap">
           <table>
             <thead>
@@ -162,6 +169,7 @@
     </div>
   </div>
 
+  <script src="/demo-order.js"></script>
   <script>
     const TOPICS = {
       Beginner: ['Coordinates','Piece Movements','Value of Pieces','Capture','Check','Escaping Check','Checkmate','Checkmate Patterns','Special moves','All draws','King and queen mate','King and rook mate','Opening principles','Hanging pieces','Counting pieces','Double attack','Skewer','Pin','Discovered attack'],
@@ -301,6 +309,7 @@
       const tbody = document.getElementById('tableBody');
       const badge = document.getElementById('countBadge');
       if (!name) {
+        document.getElementById('demoFilters').style.display = 'none';
         tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;padding:40px;color:var(--text-secondary)">Select your name and enter your code to see your assigned demos.</td></tr>';
         badge.textContent = '';
         return;
@@ -312,10 +321,16 @@
           const error = await res.json().catch(() => ({}));
           throw new Error(error.error || `Unable to load demos (${res.status})`);
         }
-        const entries = await res.json();
+        const allEntries = (await res.json()).sort(DemoOrder.compare);
+        const pendingCount = allEntries.filter(DemoOrder.pending).length;
+        const overdueCount = allEntries.filter(e => DemoOrder.overdue(e)).length;
+        document.getElementById('demoFilters').style.display = 'block';
+        document.getElementById('assessmentSummary').textContent = `${allEntries.length} demos · ${pendingCount} without assessments · ${overdueCount} overdue`;
+        const filter = document.getElementById('demoFilter').value;
+        const entries = allEntries.filter(e => filter === 'pending' ? DemoOrder.pending(e) : filter === 'overdue' ? DemoOrder.overdue(e) : true);
         badge.textContent = entries.length + ' demo' + (entries.length === 1 ? '' : 's');
         if (!entries.length) {
-          tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;padding:40px;color:var(--text-secondary)">No demos assigned to you yet.</td></tr>';
+          tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;padding:40px;color:var(--text-secondary)">No demos match this view.</td></tr>';
           return;
         }
         const rowClass = s => { const s2 = s.toLowerCase(); if (s2.includes('assessment pending')) return 'AssessmentPending'; if (s2.includes('cancelled')) return 'DemoCancelled'; if (s2.includes('not done')) return 'DemoNotDone'; if (s2.includes('done')) return 'DemoDone'; if (s2 === 'converted') return 'Converted'; if (s2 === 'hot') return 'Hot'; return 'New'; };
@@ -345,7 +360,7 @@
             <td>${e.date || '-'}</td>
             <td>${e.slot || '-'}</td>
             <td><strong>${e.student_name || '-'}</strong></td>
-            <td>${statusHtml}</td>
+            <td>${statusHtml}${DemoOrder.overdue(e) ? '<br><strong style="color:#b45309">Assessment overdue</strong>' : ''}${DemoOrder.timestamp(e) === null ? '<br><small>Check date/time with admin</small>' : ''}</td>
             <td>${btn}</td>
           </tr>`;
         }).join('');
@@ -355,6 +370,9 @@
       }
     }
 
+    document.getElementById('demoFilter').addEventListener('change', loadDemos);
+    document.getElementById('refreshDemos').addEventListener('click', loadDemos);
+    document.getElementById('logoutBtn').addEventListener('click', () => { document.getElementById('demoFilters').style.display = 'none'; });
     document.getElementById('tableBody').addEventListener('click', async (e) => {
       const tr = e.target.closest('tr[data-row]');
       if (!tr || e.target.tagName === 'BUTTON') return;

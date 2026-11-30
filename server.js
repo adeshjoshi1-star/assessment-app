@@ -1397,7 +1397,7 @@ app.get('/api/sheet-tutor/:name', requireAuth, (req, res) => {
     });
   }
   const safe = entries.map(({ phone, ...rest }) => rest);
-  res.json(safe.sort((a, b) => b.row - a.row));
+  res.json(safe.sort(require('./public/demo-order').compare));
 });
 
 app.get('/api/demo-completion', requireAuth, (req, res) => {
