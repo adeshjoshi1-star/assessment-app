@@ -1,13 +1,19 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const format = value => new Intl.DateTimeFormat('en-IN', {timeZone:'Asia/Kolkata',dateStyle:'medium',timeStyle:'short'}).format(new Date(value));
+const dateFormatter = new Intl.DateTimeFormat('en-IN', {timeZone:'Asia/Kolkata',dateStyle:'medium',timeStyle:'short'});
+const format = value => dateFormatter.format(new Date(value));
 const dayOf = value => new Date(Date.parse(value) + 330 * 60000).toISOString().slice(0,10);
 const imported = record => String(record.id).startsWith('import:availability:');
 let state, history = [], refreshing = false;
 function table(headers, rows, empty) {
   if (!rows.length) return `<p class="muted">${esc(empty)}</p>`;
   return `<table><thead><tr>${headers.map(h=>`<th scope="col">${esc(h)}</th>`).join('')}</tr></thead><tbody>${rows.map(cells=>`<tr>${cells.map(c=>`<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+}
+function scheduleTable(headers, records, cells, empty) {
+  const limit = 200;
+  const notice = records.length > limit ? `<p class="muted">Showing the first ${limit} of ${records.length} matching intervals. Filter by tutor, date or weekday to narrow the list. All intervals are used when calculating availability.</p>` : '';
+  return notice + table(headers, records.slice(0, limit).map(cells), empty);
 }
 function matches(record) {
   if ($('tutor').value && record.tutorId !== $('tutor').value) return false;
@@ -28,11 +34,11 @@ function render() {
   const name = id => state.tutors.find(t=>t.id===id)?.name || id;
   const source = $('source').value;
   const rows = state.availability.filter(matches).filter(r=>!source||(source==='excel'?imported(r):source==='ete'?r.source==='ete':!imported(r)&&r.source!=='ete')).sort((a,b)=>Date.parse(a.start)-Date.parse(b.start));
-  $('availability').innerHTML = table(['Tutor','Starts (IST)','Ends (IST)','Source','Source schedule ID'],rows.map(r=>[name(r.tutorId),format(r.start),format(r.end),r.source==='ete'?'ETE calling app':imported(r)?'Excel upload':'Other / manually added',r.sourceId||'—']),'No availability matches these filters.');
+  $('availability').innerHTML = scheduleTable(['Tutor','Starts (IST)','Ends (IST)','Source','Source schedule ID'],rows,r=>[name(r.tutorId),format(r.start),format(r.end),r.source==='ete'?'ETE calling app':imported(r)?'Excel upload':'Other / manually added',r.sourceId||'—'],'No availability matches these filters.');
   const batches = state.blocks.filter(r=>r.kind==='batch'&&matches(r)).sort((a,b)=>Date.parse(a.start)-Date.parse(b.start));
-  $('batches').innerHTML = table(['Tutor','Starts (IST)','Ends (IST)','Batch / reason','Source ID','Status'],batches.map(r=>[name(r.tutorId),format(r.start),format(r.end),r.reason,r.sourceId||'Manually added',r.status==='cancelled'?'Cancelled':'Blocking tutor']),'No batch sessions match these filters.');
+  $('batches').innerHTML = scheduleTable(['Tutor','Starts (IST)','Ends (IST)','Batch / reason','Source ID','Status'],batches,r=>[name(r.tutorId),format(r.start),format(r.end),r.reason,r.sourceId||'Manually added',r.status==='cancelled'?'Cancelled':'Blocking tutor'],'No batch sessions match these filters.');
   const individuals = state.blocks.filter(r=>r.kind==='individual'&&matches(r)).sort((a,b)=>Date.parse(a.start)-Date.parse(b.start));
-  $('individuals').innerHTML = table(['Tutor','Starts (IST)','Ends (IST)','Basis','Status'],individuals.map(r=>[name(r.tutorId),format(r.start),format(r.end),r.estimated?'Estimated from ETE individual-class history':'Manually added',r.status==='cancelled'?'Cancelled':'Blocking tutor']),'No individual-class blocks match these filters.');
+  $('individuals').innerHTML = scheduleTable(['Tutor','Starts (IST)','Ends (IST)','Basis','Status'],individuals,r=>[name(r.tutorId),format(r.start),format(r.end),r.estimated?'Estimated from ETE individual-class history':'Manually added',r.status==='cancelled'?'Cancelled':'Blocking tutor'],'No individual-class blocks match these filters.');
   const conflicts = state.conflicts.filter(c=>!$('tutor').value||c.tutorId===$('tutor').value);
   $('conflicts').innerHTML = table(['Tutor','Booking ID','Conflict'],conflicts.map(c=>[name(c.tutorId),c.bookingId,c.reasons.join('; ')]),'No booking conflicts for the selected tutor.');
 }
