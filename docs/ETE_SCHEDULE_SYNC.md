@@ -10,4 +10,6 @@ Tutor identities link automatically only for unique normalized name matches and 
 
 Deploy order: ETE endpoint first, verify authenticated export and missing/wrong credential rejection; then deploy assessment code with the secret and enabled flag. Check /api/health and /api/booking/schedule-sync using the administrator session. The last synced timestamp should advance and display current source counts. Test scheduling changes with disposable fixtures, not real payroll edits. To stop the connection, set ETE_SCHEDULE_SYNC_ENABLED=false and restart assessment-app; the original local availability remains available.
 
+To dismiss acknowledged records, set ETE_SCHEDULE_IGNORED_TUTOR_IDS to a JSON array of stable ETE tutor IDs and ETE_SCHEDULE_IGNORED_ISSUES to a JSON array of exact source issue messages. These entries are omitted from the warning banner and pending tutor-link controls. Source schedules and existing mappings remain intact; new issues and connection errors remain visible. Remove an entry from these variables and restart to show it again.
+
 ETE baseline: b8f4aa6 on codex/direct-call-sim-picker, NOT the outdated main branch. Preserve the existing APK and release assets when staging a Railway upload. Assessment baseline: 5b25591 on main. No ETE database migration is required. The assessment app creates only its own snapshot and identity-link tables.
