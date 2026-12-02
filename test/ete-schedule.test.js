@@ -26,3 +26,22 @@ test('source issues and unmatched tutors do not prevent bookings while known bat
   assert.throws(()=>planBooking(applied.state,{...request,slotId:'blocked'},options),/Slot unavailable/);
 });
 test('snapshot rejects stale data and invalid intervals',()=>{const p=snapshot();p.generatedAt='2020-01-01T00:00:00Z';assert.throws(()=>validateSnapshot(p));const q=snapshot();q.blocks[0].end=q.blocks[0].start;assert.throws(()=>validateSnapshot(q));});
+
+test('acknowledged issues stay hidden while new issues and source schedules remain visible',async t=>{
+  const h=harness(t),p=snapshot();
+  h.users.exec('DELETE FROM users');
+  p.issues=['Batch needs a tutor: Ignored batch'];
+  h.set(p);await h.sync.refresh();
+  const muted=createEteSchedule({db:h.db,users:h.users,enabled:true,ignoredTutorIds:['external-a'],ignoredIssues:p.issues.slice()});
+  assert.deepEqual(muted.view().warnings,[]);
+  assert.deepEqual(muted.view().unmatched,[]);
+  assert.equal(muted.view().availability.length,1);
+  assert.equal(muted.view().blocks.length,1);
+  assert.equal(muted.view().ready,true);
+  p.issues.push('Batch needs a tutor: New batch');
+  p.tutors.push({id:'new-tutor',name:'New Tutor',enabled:true});
+  p.availability.push({...p.availability[0],id:'ete:availability:new',tutorId:'new-tutor'});
+  h.set(p);await h.sync.refresh();
+  assert.deepEqual(muted.view().warnings,['Batch needs a tutor: New batch','1 ETE tutors need a matching assessment tutor login.']);
+  assert.equal(muted.view().unmatched[0].externalId,'new-tutor');
+});
