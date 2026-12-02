@@ -150,5 +150,6 @@ test('operational sheet guard handles IST, future demos, old rows and stale sync
   assert.equal(sheetStart({date:'11/29/2026',time:'10:00 AM'}),'2026-11-29T10:00:00+05:30');
   const result=operationalBlocks([{id:'2',name:'Tutor A'}],[{row:1,tutor_name:'Tutor A',date:'11/29/2026',time:'10:00 AM'},{row:2,tutor_name:'Tutor A',date:'01/01/2020',time:'bad'}],new Date(now).toISOString(),now);
   assert.equal(result.blocks.length,1);assert.equal(result.ready,true);
+  assert.equal(Date.parse(result.blocks[0].end)-Date.parse(result.blocks[0].start),30*60000);
   assert.equal(operationalBlocks([],[],null,now).ready,false);
 });
