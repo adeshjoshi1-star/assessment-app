@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Tutor Availability · AssessPro</title><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="booking.css"><script src="availability.js" defer></script></head>
+<body>
+<header><a class="brand" href="index.html">8×8 <span>Tutor availability</span></a><nav><a href="booking.html">Demo booking</a><a href="dashboard.html">Assessment dashboard</a><span id="identity"></span></nav></header>
+<main>
+<div class="heading"><div><p class="eyebrow">TEACHING OPERATIONS</p><h1>Uploaded tutor availability</h1><p>Review teaching hours and the batch sessions that reserve tutor time.</p></div><div class="badge">All times in IST · UTC +05:30</div></div>
+<div id="notice" role="status" aria-live="polite">Loading availability…</div>
+<section id="signIn" class="panel" hidden><h2>Administrator access required</h2><p>Sign in with your existing administrator account, then return to this page.</p><a class="button primary" href="login.html">Administrator sign in</a></section>
+<div id="workspace" hidden>
+<div class="toolbar"><a class="button" href="booking.html#imports">Upload Excel / Batch CRM</a><div><span id="refreshed"></span> <button id="refresh">Refresh</button></div></div>
+<section class="panel"><h2>Upload status</h2><p id="summary"></p><p id="latestImport"></p><p class="muted">An upload changes the schedule only after its preview is applied. Upload dates and filenames for older imports may not have been recorded.</p></section>
+<section class="panel filters" aria-label="Schedule filters"><label>Tutor<select id="tutor"><option value="">All tutors</option></select></label><label>Date (IST)<input id="date" type="date"></label><label>Day of week (IST)<select id="weekday"><option value="">All days</option><option value="0">Sunday</option><option value="1">Monday</option><option value="2">Tuesday</option><option value="3">Wednesday</option><option value="4">Thursday</option><option value="5">Friday</option><option value="6">Saturday</option></select></label><label>Availability source<select id="source"><option value="">All sources</option><option value="excel">Excel upload</option><option value="manual">Other / manually added</option></select></label><button id="clear">Clear filters</button></section>
+<section class="panel"><h2>Available teaching hours</h2><p>These are the recorded availability windows. Batch sessions, time off, existing demos and tutor eligibility still determine which demo slots can be booked.</p><div id="availability" class="table-scroll"></div></section>
+<section class="panel"><h2>Batch timetable</h2><p>Active batches block their assigned tutor for the whole session. Cancelled blocks are shown for reference.</p><div id="batches" class="table-scroll"></div></section>
+<section class="panel"><h2>Existing booking conflicts</h2><p>Confirmed demos are kept in place when a schedule changes. Resolve conflicts in <a href="booking.html#bookings">Demo bookings</a>.</p><div id="conflicts"></div></section>
+<section class="panel"><h2>Applied Excel imports</h2><p>The most recent 100 recorded imports. Schedule filters above do not filter this history.</p><div id="history" class="table-scroll"></div></section>
+</div>
+</main><footer>Eight Times Eight · Refreshes every 60 seconds while this page is open.</footer>
+</body></html>

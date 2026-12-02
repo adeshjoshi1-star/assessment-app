@@ -89,12 +89,55 @@ test('Excel preview never writes, detects updates, rejects stale apply',async t=
   const result=await fetch(h.url+'/import/availability/preview',{method:'POST',headers:{'Content-Type':'application/octet-stream','test-user':'1'},body:bytes});
   assert.equal(result.status,200);const preview=await result.json();assert.equal(preview.changes.length,2);
   assert.equal((await h.call('/state')).data.availability.length,1);
+  assert.deepEqual((await h.call('/import-history')).data.imports,[]);
   assert.equal((await h.call('/import/apply','POST',{token:preview.token})).status,200);
   assert.equal((await h.call('/state')).data.availability.length,3);
+  const history=(await h.call('/import-history')).data.imports;
+  assert.equal(history.length,1);
+  assert.equal(history[0].kind,'availability');
+  assert.equal(history[0].record_count,2);
+  assert.equal(history[0].changes.add,2);
+  assert.ok(Number.isFinite(Date.parse(history[0].applied_at)));
+  assert.equal((await h.call('/import-history','GET',null,'2')).status,403);
+  assert.equal((await h.call('/import-history','GET',null,'')).status,401);
   const result2=await fetch(h.url+'/import/availability/preview',{method:'POST',headers:{'Content-Type':'application/octet-stream','test-user':'1'},body:bytes});
   const preview2=await result2.json();assert.ok(preview2.changes.every(c=>c.action==='unchanged'));
   await h.call('/availability','POST',{tutorId:'2',start:'2090-02-02T10:00:00+05:30',end:'2090-02-02T11:00:00+05:30'});
   assert.equal((await h.call('/import/apply','POST',{token:preview2.token})).status,400);
+  assert.equal((await h.call('/import-history')).data.imports.length,1);
+});
+
+test('batch CRM imports block tutors, preserve bookings and reupload without duplicate blocks',async t=>{
+  const h=await harness(t),slotId=await setup(h);
+  const booking={id:'existing-booking-12345',slotId,age:8,studentName:'Test',phone:'+919333333333'};
+  assert.equal((await h.call('/bookings','POST',booking)).status,200);
+  const workbook=new ExcelJS.Workbook(),sheet=workbook.addWorksheet('batches');
+  sheet.addRow(['ID','Tutor ID','Date From','Date To','Weekdays','Start IST','End IST','Reason']);
+  sheet.addRow(['batch-A','2','2090-01-01','2090-01-01','','10:30','11:00','Batch A']);
+  const bytes=await workbook.xlsx.writeBuffer();
+  const preview=async()=>{
+    const r=await fetch(h.url+'/import/batches/preview?filename=folder%2Fbatch-crm.xlsx',{method:'POST',headers:{'Content-Type':'application/octet-stream','test-user':'1'},body:bytes});
+    assert.equal(r.status,200);return r.json();
+  };
+  let result=await preview();
+  assert.equal(result.conflicts.length,1);
+  assert.equal((await h.call('/import/apply','POST',{token:result.token})).status,200);
+  let state=(await h.call('/state')).data;
+  assert.equal(state.blocks.length,1);
+  assert.equal(state.bookings[0].status,'booked');
+  assert.equal(state.conflicts.length,1);
+  result=await preview();
+  assert.equal(result.changes[0].action,'unchanged');
+  assert.equal((await h.call('/import/apply','POST',{token:result.token})).status,200);
+  state=(await h.call('/state')).data;
+  assert.equal(state.blocks.length,1);
+  const imports=(await h.call('/import-history')).data.imports;
+  assert.equal(imports.length,2);
+  assert.equal(imports[0].filename,'batch-crm.xlsx');
+  assert.equal(imports[0].changes.unchanged,1);
+  await h.call(`/bookings/${booking.id}/cancel`,'POST',{reason:'Test'});
+  assert.equal((await h.call('/state')).data.slots.length,0);
+  assert.equal((await h.call('/bookings','POST',{...booking,id:'blocked-booking-12345'})).status,400);
 });
 test('recurring imports validate identities, weekday and overnight times',async()=>{
   const result=convertRows([{'ID':'batch','Tutor ID':'2','Date From':'2090-01-01','Date To':'2090-01-01',Weekdays:'','Start IST':'23:30','End IST':'00:15',Reason:'Batch'}],'batches');

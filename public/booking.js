@@ -93,7 +93,7 @@ form('bookingForm',async d=>{
 form('importForm',async(d,f)=>{
   previewToken=null;$('importPreview').hidden=true;
   const file=f.elements.file.files[0];if(file.size>2*1024*1024)throw new Error('Maximum file size 2 MB');
-  const response=await fetch(`/api/booking/import/${d.kind}/preview`,{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:file});
+  const response=await fetch(`/api/booking/import/${d.kind}/preview?filename=${encodeURIComponent(file.name)}`,{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:file});
   const result=await response.json();if(!response.ok)throw new Error(result.errors?result.errors.map(e=>`Row ${e.row||'?'}: ${e.error}`).join('; '):result.error);
   previewToken=result.token;$('importPreview').hidden=false;$('importNote').textContent=result.note;
   $('importChanges').innerHTML=table(['Change','Record ID','Before','After'],result.changes.map(c=>row([esc(c.action),esc(c.id),esc(JSON.stringify(c.before)),esc(JSON.stringify(c.after))])));
@@ -123,6 +123,6 @@ form('reassignForm',async d=>{try{await api(`/bookings/${reassignId}/reassign`,'
 for(const id of ['tutorForm','slotForm']){const label=document.createElement('label');label.className='wide';label.textContent=id==='tutorForm'?'Additional eligibility (JSON, optional), e.g. {"level":["beginner","advanced"]}':'Additional requirements (JSON, optional), e.g. {"level":"beginner"}';const input=document.createElement('input');input.name='parameters';input.placeholder='{}';label.append(input);$(id).insertBefore(label,$(id).querySelector('button'));}
 ['filterDate','filterLanguage','filterAge'].forEach(id=>$(id).addEventListener('input',()=>state&&renderSlots()));
 $('logout').onclick=async()=>{await fetch('/api/logout',{method:'POST'});location.reload();};
-async function boot(){try{const me=await api('/me');if(!me.user){$('loginPanel').hidden=false;$('workspace').hidden=true;return;}await refresh();showTab(me.user.role==='teacher'?'blocks':'book');}catch(e){notify(e.message,true);}}
+async function boot(){try{const me=await api('/me');if(!me.user){$('loginPanel').hidden=false;$('workspace').hidden=true;return;}await refresh();const requested=location.hash.slice(1);const allowed=me.user.role==='admin'?['book','bookings','blocks','admin','imports']:me.user.role==='teacher'?['bookings','blocks']:['book','bookings'];showTab(allowed.includes(requested)?requested:me.user.role==='teacher'?'blocks':'book');}catch(e){notify(e.message,true);}}
 setInterval(()=>{if(state&&!document.hidden)refresh();},60000);
 boot();

@@ -1,0 +1,73 @@
+'use strict';
+const $ = id => document.getElementById(id);
+const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const format = value => new Intl.DateTimeFormat('en-IN', {timeZone:'Asia/Kolkata',dateStyle:'medium',timeStyle:'short'}).format(new Date(value));
+const dayOf = value => new Date(Date.parse(value) + 330 * 60000).toISOString().slice(0,10);
+const imported = record => String(record.id).startsWith('import:availability:');
+let state, history = [], refreshing = false;
+function table(headers, rows, empty) {
+  if (!rows.length) return `<p class="muted">${esc(empty)}</p>`;
+  return `<table><thead><tr>${headers.map(h=>`<th scope="col">${esc(h)}</th>`).join('')}</tr></thead><tbody>${rows.map(cells=>`<tr>${cells.map(c=>`<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+}
+function matches(record) {
+  if ($('tutor').value && record.tutorId !== $('tutor').value) return false;
+  // End is exclusive: an interval ending at midnight does not occupy the next day.
+  const first = dayOf(record.start), last = dayOf(new Date(Date.parse(record.end)-1).toISOString());
+  const selected = $('date').value;
+  if (selected && (selected < first || selected > last)) return false;
+  const weekday = $('weekday').value;
+  if (weekday !== '') {
+    if (selected) return new Date(`${selected}T00:00:00Z`).getUTCDay() === Number(weekday);
+    const length = Math.round((Date.parse(last)-Date.parse(first))/86400000);
+    const startDay = new Date(`${first}T00:00:00Z`).getUTCDay();
+    if (length < 6 && !Array.from({length:length+1},(_,i)=>(startDay+i)%7).includes(Number(weekday))) return false;
+  }
+  return true;
+}
+function render() {
+  const name = id => state.tutors.find(t=>t.id===id)?.name || id;
+  const source = $('source').value;
+  const rows = state.availability.filter(matches).filter(r=>!source||(source==='excel'?imported(r):!imported(r))).sort((a,b)=>Date.parse(a.start)-Date.parse(b.start));
+  $('availability').innerHTML = table(['Tutor','Starts (IST)','Ends (IST)','Source','Source schedule ID'],rows.map(r=>[name(r.tutorId),format(r.start),format(r.end),imported(r)?'Excel upload':'Other / manually added',r.sourceId||'—']),'No availability matches these filters.');
+  const batches = state.blocks.filter(r=>r.kind==='batch'&&matches(r)).sort((a,b)=>Date.parse(a.start)-Date.parse(b.start));
+  $('batches').innerHTML = table(['Tutor','Starts (IST)','Ends (IST)','Batch / reason','Source ID','Status'],batches.map(r=>[name(r.tutorId),format(r.start),format(r.end),r.reason,r.sourceId||'Manually added',r.status==='cancelled'?'Cancelled':'Blocking tutor']),'No batch sessions match these filters.');
+  const conflicts = state.conflicts.filter(c=>!$('tutor').value||c.tutorId===$('tutor').value);
+  $('conflicts').innerHTML = table(['Tutor','Booking ID','Conflict'],conflicts.map(c=>[name(c.tutorId),c.bookingId,c.reasons.join('; ')]),'No booking conflicts for the selected tutor.');
+}
+async function get(path) {
+  const response=await fetch(`/api/booking${path}`);
+  const data=await response.json();
+  if(!response.ok) { const error=new Error(data.error||'Could not load schedule');error.status=response.status;throw error; }
+  return data;
+}
+async function refresh() {
+  if(refreshing)return;refreshing=true;$('refresh').disabled=true;
+  try {
+    const me=await get('/me');
+    if(me.user?.role!=='admin') {state=null;$('workspace').hidden=true;$('signIn').hidden=false;$('notice').textContent='Administrator access is required to view all tutor schedules.';return;}
+    const [next, imports]=await Promise.all([get('/state'),get('/import-history')]);
+    state=next;history=imports.imports;
+    $('workspace').hidden=false;$('signIn').hidden=true;$('identity').textContent=`${me.user.name} · admin`;
+    const selected=$('tutor').value;
+    $('tutor').innerHTML='<option value="">All tutors</option>'+state.tutors.map(t=>`<option value="${esc(t.id)}">${esc(t.name)}</option>`).join('');
+    if(state.tutors.some(t=>t.id===selected))$('tutor').value=selected;
+    const uploaded=state.availability.filter(imported);
+    const count=new Set(uploaded.map(r=>r.tutorId)).size;
+    $('summary').textContent=`${uploaded.length} Excel availability intervals for ${count} tutors are currently stored. ${state.availability.length-uploaded.length} other availability intervals. ${state.blocks.filter(b=>b.kind==='batch'&&b.status!=='cancelled').length} active batch sessions.`;
+    const latest=history.find(r=>r.kind==='availability');
+    $('latestImport').textContent=latest?`Last recorded availability import: ${format(latest.applied_at)} · ${latest.filename||'Filename not recorded'} · ${latest.record_count} intervals.`:uploaded.length?'Excel availability records exist, but their upload dates and filenames were not recorded.':'No recorded availability import history or current Excel availability records. This does not rule out older records that were removed.';
+    $('history').innerHTML=table(['Applied (IST)','Type','Filename','Intervals / tutors','Added / updated / unchanged / removed'],history.map(r=>[format(r.applied_at),r.kind,r.filename||'Not recorded',r.record_count,`${r.changes.add} / ${r.changes.update} / ${r.changes.unchanged} / ${r.changes.remove}`]),'No imports have been recorded in the new history yet.');
+    $('refreshed').textContent=`Checked ${format(state.assessedAt)}`;
+    $('notice').className=state.warnings?.length?'warning':'';
+    $('notice').textContent=(state.warnings||[]).join(' ');
+    render();
+  } catch(error) {
+    $('notice').className='error';$('notice').textContent=`${error.message}. ${state?'The displayed schedule may be out of date.':''}`;
+    if(error.status===401||error.status===403){state=null;$('workspace').hidden=true;$('signIn').hidden=false;}
+  } finally {refreshing=false;$('refresh').disabled=false;}
+}
+for(const id of ['tutor','date','weekday','source'])$(id).addEventListener('input',()=>state&&render());
+$('clear').onclick=()=>{for(const id of ['tutor','date','weekday','source'])$(id).value='';if(state)render();};
+$('refresh').onclick=refresh;
+setInterval(()=>{if(!document.hidden)refresh();},60000);
+refresh();
