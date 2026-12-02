@@ -42,7 +42,7 @@ test('strict dates, IST and AM/PM conversion',()=>{
 test('pending and overdue do not flag completed, cancelled or future demos',()=>{
  const e={date:'30/11/2026',time:'10:00 AM',demo_status:'New'};
  const t=timestamp(e);
- assert(pending(e));assert(!overdue(e,t));assert(overdue(e,t+45*60000));
+ assert(pending(e));assert(!overdue(e,t));assert(!overdue(e,t+30*60000-1));assert(overdue(e,t+30*60000));
  for(const status of ['Demo Cancelled','Demo Not Done'])assert(!pending({...e,demo_status:status}));
  assert(!pending({...e,has_assessment:true}));assert(!overdue({...e,time:''},t));
 });
