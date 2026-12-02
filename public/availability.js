@@ -52,7 +52,7 @@ async function refresh() {
       next.blocks=[...next.blocks.filter(r=>r.source!=='ete'),...sync.blocks];
       next.tutors=[...next.tutors.filter(t=>!ids.has(t.id)),...sync.tutors];
     }
-    $('syncStatus').textContent=sync.enabled?`Last sync: ${sync.lastSyncedAt?format(sync.lastSyncedAt):'Waiting'} · ${sync.availability.length} availability intervals · ${sync.blocks.length} batch sessions · ${sync.ready?'Connected':'New bookings paused; resolve the warnings below.'}`:'ETE schedule sync is not enabled.';
+    $('syncStatus').textContent=sync.enabled?`Last sync: ${sync.lastSyncedAt?format(sync.lastSyncedAt):'Waiting'} · ${sync.availability.length} availability intervals · ${sync.blocks.length} batch sessions · ${sync.ready?(sync.warnings.length?'Connected · Bookings remain open; review the issues below.':'Connected'):'Schedule connection unavailable; waiting for a valid refresh.'}`:'ETE schedule sync is not enabled.';
     $('mapping').innerHTML=sync.enabled?sync.unmatched.map(t=>`<p>${esc(t.name)} <select aria-label="Match ${esc(t.name)}" data-external="${esc(t.externalId)}"><option value="">Choose matching tutor login</option>${sync.accounts.map(a=>`<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('')}</select> <button data-map="${esc(t.externalId)}">Link tutor</button></p>`).join(''):'';
     next.warnings=[...new Set([...(next.warnings||[]),...sync.warnings])];
     state=next;history=imports.imports;
