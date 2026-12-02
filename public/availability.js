@@ -31,6 +31,8 @@ function render() {
   $('availability').innerHTML = table(['Tutor','Starts (IST)','Ends (IST)','Source','Source schedule ID'],rows.map(r=>[name(r.tutorId),format(r.start),format(r.end),r.source==='ete'?'ETE calling app':imported(r)?'Excel upload':'Other / manually added',r.sourceId||'—']),'No availability matches these filters.');
   const batches = state.blocks.filter(r=>r.kind==='batch'&&matches(r)).sort((a,b)=>Date.parse(a.start)-Date.parse(b.start));
   $('batches').innerHTML = table(['Tutor','Starts (IST)','Ends (IST)','Batch / reason','Source ID','Status'],batches.map(r=>[name(r.tutorId),format(r.start),format(r.end),r.reason,r.sourceId||'Manually added',r.status==='cancelled'?'Cancelled':'Blocking tutor']),'No batch sessions match these filters.');
+  const individuals = state.blocks.filter(r=>r.kind==='individual'&&matches(r)).sort((a,b)=>Date.parse(a.start)-Date.parse(b.start));
+  $('individuals').innerHTML = table(['Tutor','Starts (IST)','Ends (IST)','Basis','Status'],individuals.map(r=>[name(r.tutorId),format(r.start),format(r.end),r.estimated?'Estimated from ETE individual-class history':'Manually added',r.status==='cancelled'?'Cancelled':'Blocking tutor']),'No individual-class blocks match these filters.');
   const conflicts = state.conflicts.filter(c=>!$('tutor').value||c.tutorId===$('tutor').value);
   $('conflicts').innerHTML = table(['Tutor','Booking ID','Conflict'],conflicts.map(c=>[name(c.tutorId),c.bookingId,c.reasons.join('; ')]),'No booking conflicts for the selected tutor.');
 }
@@ -52,7 +54,10 @@ async function refresh() {
       next.blocks=[...next.blocks.filter(r=>r.source!=='ete'),...sync.blocks];
       next.tutors=[...next.tutors.filter(t=>!ids.has(t.id)),...sync.tutors];
     }
-    $('syncStatus').textContent=sync.enabled?`Last sync: ${sync.lastSyncedAt?format(sync.lastSyncedAt):'Waiting'} · ${sync.availability.length} availability intervals · ${sync.blocks.length} batch sessions · ${sync.ready?(sync.warnings.length?'Connected · Bookings remain open; review the issues below.':'Connected'):'Schedule connection unavailable; waiting for a valid refresh.'}`:'ETE schedule sync is not enabled.';
+    const batchCount=sync.blocks.filter(b=>b.kind==='batch').length, individualCount=sync.blocks.filter(b=>b.kind==='individual').length;
+    $('syncStatus').textContent=sync.enabled?`Last sync: ${sync.lastSyncedAt?format(sync.lastSyncedAt):'Waiting'} · ${sync.availability.length} availability intervals · ${batchCount} batch sessions · ${individualCount} estimated individual-class intervals · ${sync.ready?(sync.warnings.length?'Connected · Bookings remain open; review the issues below.':'Connected'):'Schedule connection unavailable; waiting for a valid refresh.'}`:'ETE schedule sync is not enabled.';
+    const h=sync.individualHistory;
+    $('individualHistory').textContent=sync.enabled&&h?`Rolling ${h.days}-day history: ${format(h.from)} to ${format(h.through)}. ${h.sessionCount} completed individual classes, ${h.patternCount} weekly occupied intervals. Latest individual class in this history: ${h.latestSessionAt?format(h.latestSessionAt):'None'}. Estimates refresh with ETE every 30 seconds; this page refreshes every 60 seconds.`:'Individual-class history sync is not available yet.';
     $('mapping').innerHTML=sync.enabled?sync.unmatched.map(t=>`<p>${esc(t.name)} <select aria-label="Match ${esc(t.name)}" data-external="${esc(t.externalId)}"><option value="">Choose matching tutor login</option>${sync.accounts.map(a=>`<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('')}</select> <button data-map="${esc(t.externalId)}">Link tutor</button></p>`).join(''):'';
     next.warnings=[...new Set([...(next.warnings||[]),...sync.warnings])];
     state=next;history=imports.imports;

@@ -27,6 +27,35 @@ test('source issues and unmatched tutors do not prevent bookings while known bat
 });
 test('snapshot rejects stale data and invalid intervals',()=>{const p=snapshot();p.generatedAt='2020-01-01T00:00:00Z';assert.throws(()=>validateSnapshot(p));const q=snapshot();q.blocks[0].end=q.blocks[0].start;assert.throws(()=>validateSnapshot(q));});
 
+function withIndividual(p) {
+  p.schemaVersion=2;
+  p.individualHistory={days:28,from:new Date(Date.parse(p.generatedAt)-28*86400000).toISOString(),through:p.generatedAt,sessionCount:1,patternCount:1,latestSessionAt:new Date(Date.parse(p.generatedAt)-86400000).toISOString()};
+  p.blocks.push({id:'ete:individual:a',tutorId:'external-a',start:p.from+'T11:00:00+05:30',end:p.from+'T11:45:00+05:30',kind:'individual',estimated:true,reason:'Estimated individual class (past 28 days)',status:'active'});
+  return p;
+}
+test('individual history sync reduces capacity, flags existing bookings, and releases expired patterns',async t=>{
+  const h=harness(t),p=snapshot();h.set(p);await h.sync.refresh();
+  const state={tutors:[{id:'2',name:'Tutor A',type:'demo',languages:['Hindi'],active:true}],availability:[],blocks:[],bookings:[],slots:[{id:'slot',start:p.from+'T11:00:00+05:30',end:p.from+'T11:30:00+05:30',language:'Hindi',minAge:0,maxAge:100,capacity:1}]};
+  const {reassess}=require('../lib/demo-scheduling'),options={now:p.from+'T00:00:00+05:30'};
+  assert.equal(reassess(h.sync.apply(state).state,options).slots[0].remaining,1);
+  withIndividual(p);h.set(p);await h.sync.refresh();
+  assert.equal(h.sync.view().individualHistory.sessionCount,1);
+  assert.equal(reassess(h.sync.apply(state).state,options).slots.length,0);
+  state.bookings=[{id:'confirmed',slotId:'slot',tutorId:'2',start:state.slots[0].start,end:state.slots[0].end,status:'active'}];
+  const applied=h.sync.apply(state).state;
+  assert.deepEqual(applied.bookings,state.bookings);
+  assert.match(reassess(applied,options).conflicts[0].reasons.join(' '),/individual/);
+  p.blocks=p.blocks.filter(b=>b.kind!=='individual');p.individualHistory.sessionCount=0;p.individualHistory.patternCount=0;p.individualHistory.latestSessionAt=null;
+  h.set(p);await h.sync.refresh();state.bookings=[];
+  assert.equal(reassess(h.sync.apply(state).state,options).slots[0].remaining,1);
+});
+test('individual exports require fresh complete history metadata and estimate labels',()=>{
+  const good=withIndividual(snapshot());assert.doesNotThrow(()=>validateSnapshot(good));
+  for(const change of [p=>{delete p.individualHistory;},p=>{p.individualHistory.days=27;},p=>{p.individualHistory.through='2020-01-01T00:00:00Z';},p=>{p.blocks[1].estimated=false;},p=>{p.schemaVersion=1;}]){
+    const p=structuredClone(good);change(p);assert.throws(()=>validateSnapshot(p));
+  }
+});
+
 test('acknowledged issues stay hidden while new issues and source schedules remain visible',async t=>{
   const h=harness(t),p=snapshot();
   h.users.exec('DELETE FROM users');
