@@ -27,8 +27,8 @@ function matches(record) {
 function render() {
   const name = id => state.tutors.find(t=>t.id===id)?.name || id;
   const source = $('source').value;
-  const rows = state.availability.filter(matches).filter(r=>!source||(source==='excel'?imported(r):!imported(r))).sort((a,b)=>Date.parse(a.start)-Date.parse(b.start));
-  $('availability').innerHTML = table(['Tutor','Starts (IST)','Ends (IST)','Source','Source schedule ID'],rows.map(r=>[name(r.tutorId),format(r.start),format(r.end),imported(r)?'Excel upload':'Other / manually added',r.sourceId||'—']),'No availability matches these filters.');
+  const rows = state.availability.filter(matches).filter(r=>!source||(source==='excel'?imported(r):source==='ete'?r.source==='ete':!imported(r)&&r.source!=='ete')).sort((a,b)=>Date.parse(a.start)-Date.parse(b.start));
+  $('availability').innerHTML = table(['Tutor','Starts (IST)','Ends (IST)','Source','Source schedule ID'],rows.map(r=>[name(r.tutorId),format(r.start),format(r.end),r.source==='ete'?'ETE calling app':imported(r)?'Excel upload':'Other / manually added',r.sourceId||'—']),'No availability matches these filters.');
   const batches = state.blocks.filter(r=>r.kind==='batch'&&matches(r)).sort((a,b)=>Date.parse(a.start)-Date.parse(b.start));
   $('batches').innerHTML = table(['Tutor','Starts (IST)','Ends (IST)','Batch / reason','Source ID','Status'],batches.map(r=>[name(r.tutorId),format(r.start),format(r.end),r.reason,r.sourceId||'Manually added',r.status==='cancelled'?'Cancelled':'Blocking tutor']),'No batch sessions match these filters.');
   const conflicts = state.conflicts.filter(c=>!$('tutor').value||c.tutorId===$('tutor').value);
@@ -45,7 +45,16 @@ async function refresh() {
   try {
     const me=await get('/me');
     if(me.user?.role!=='admin') {state=null;$('workspace').hidden=true;$('signIn').hidden=false;$('notice').textContent='Administrator access is required to view all tutor schedules.';return;}
-    const [next, imports]=await Promise.all([get('/state'),get('/import-history')]);
+    const [next, imports, sync]=await Promise.all([get('/state'),get('/import-history'),get('/schedule-sync')]);
+    if(sync.enabled){
+      const ids=new Set(sync.tutors.map(t=>t.id));
+      next.availability=[...next.availability.filter(r=>!ids.has(r.tutorId)),...sync.availability];
+      next.blocks=[...next.blocks.filter(r=>r.source!=='ete'),...sync.blocks];
+      next.tutors=[...next.tutors.filter(t=>!ids.has(t.id)),...sync.tutors];
+    }
+    $('syncStatus').textContent=sync.enabled?`Last sync: ${sync.lastSyncedAt?format(sync.lastSyncedAt):'Waiting'} · ${sync.availability.length} availability intervals · ${sync.blocks.length} batch sessions · ${sync.ready?'Connected':'New bookings paused; resolve the warnings below.'}`:'ETE schedule sync is not enabled.';
+    $('mapping').innerHTML=sync.enabled?sync.unmatched.map(t=>`<p>${esc(t.name)} <select aria-label="Match ${esc(t.name)}" data-external="${esc(t.externalId)}"><option value="">Choose matching tutor login</option>${sync.accounts.map(a=>`<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('')}</select> <button data-map="${esc(t.externalId)}">Link tutor</button></p>`).join(''):'';
+    next.warnings=[...new Set([...(next.warnings||[]),...sync.warnings])];
     state=next;history=imports.imports;
     $('workspace').hidden=false;$('signIn').hidden=true;$('identity').textContent=`${me.user.name} · admin`;
     const selected=$('tutor').value;
@@ -53,7 +62,7 @@ async function refresh() {
     if(state.tutors.some(t=>t.id===selected))$('tutor').value=selected;
     const uploaded=state.availability.filter(imported);
     const count=new Set(uploaded.map(r=>r.tutorId)).size;
-    $('summary').textContent=`${uploaded.length} Excel availability intervals for ${count} tutors are currently stored. ${state.availability.length-uploaded.length} other availability intervals. ${state.blocks.filter(b=>b.kind==='batch'&&b.status!=='cancelled').length} active batch sessions.`;
+    $('summary').textContent=`${uploaded.length} Excel availability intervals for ${count} tutors are currently stored. ${state.availability.filter(r=>r.source==='ete').length} ETE intervals; ${state.availability.filter(r=>!imported(r)&&r.source!=='ete').length} other availability intervals. ${state.blocks.filter(b=>b.kind==='batch'&&b.status!=='cancelled').length} active batch sessions.`;
     const latest=history.find(r=>r.kind==='availability');
     $('latestImport').textContent=latest?`Last recorded availability import: ${format(latest.applied_at)} · ${latest.filename||'Filename not recorded'} · ${latest.record_count} intervals.`:uploaded.length?'Excel availability records exist, but their upload dates and filenames were not recorded.':'No recorded availability import history or current Excel availability records. This does not rule out older records that were removed.';
     $('history').innerHTML=table(['Applied (IST)','Type','Filename','Intervals / tutors','Added / updated / unchanged / removed'],history.map(r=>[format(r.applied_at),r.kind,r.filename||'Not recorded',r.record_count,`${r.changes.add} / ${r.changes.update} / ${r.changes.unchanged} / ${r.changes.remove}`]),'No imports have been recorded in the new history yet.');
@@ -71,3 +80,5 @@ $('clear').onclick=()=>{for(const id of ['tutor','date','weekday','source'])$(id
 $('refresh').onclick=refresh;
 setInterval(()=>{if(!document.hidden)refresh();},60000);
 refresh();
+
+$('mapping').addEventListener('click',async event=>{const id=event.target.dataset.map;if(!id)return;const select=[...$('mapping').querySelectorAll('select')].find(s=>s.dataset.external===id);if(!select?.value)return;try{const r=await fetch('/api/booking/schedule-sync/mapping',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({externalId:id,tutorId:select.value})});const d=await r.json();if(!r.ok)throw new Error(d.error);await refresh();}catch(e){$('notice').textContent=e.message;}});
