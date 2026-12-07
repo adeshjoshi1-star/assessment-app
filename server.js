@@ -581,6 +581,8 @@ const TOPICS = {
     'Escaping Check',
     'Checkmate',
     'Checkmate Patterns',
+    'Back Rank Mate',
+    'Rookroller',
     'Special moves',
     'All draws',
     'King and queen mate',
