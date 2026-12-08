@@ -1,0 +1,43 @@
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const {reassess,planBooking}=require('../lib/demo-scheduling');
+const {extendPublishedSlots}=require('../lib/weekly-demo-slots');
+const approved=require('../lib/approved-demo-week.json');
+const {sheetStart,operationalBlocks}=require('../lib/booking-sheet-guard');
+const at=m=>`2090-01-01T${String(Math.floor(m/60)).padStart(2,'0')}:${String(m%60).padStart(2,'0')}:00+05:30`;
+function fixture(){return {tutors:[{id:'a',name:'Tutor',type:'demo',languages:['English'],active:true}],availability:[{tutorId:'a',start:at(540),end:at(900)}],blocks:[],bookings:[],slots:[600,630,659,660,570].map(m=>({id:String(m),start:at(m),end:at(m+30),capacity:1,language:'English',minAge:0,maxAge:100}))};}
+test('demo break applies in both directions, releases after cancellation and permits exact boundary',()=>{
+ const s=fixture(),now='2089-12-31T00:00:00Z';
+ s.bookings.push(planBooking(s,{id:'one',agentId:'caller',slotId:'600',studentName:'Test',phone:'123456789',age:10},{now}));
+ assert.deepEqual(reassess(s,{now}).slots.map(s=>s.id),['660']);
+ assert.throws(()=>planBooking(s,{id:'two',agentId:'caller',slotId:'630',studentName:'Test',phone:'123456789',age:10},{now}),/unavailable/);
+ s.bookings[0].status='cancelled';assert.equal(reassess(s,{now}).slots.length,5);
+});
+test('batch and individual lessons need no demo break; existing sheet demos do',()=>{
+ const s=fixture(),now='2089-12-31T00:00:00Z';
+ s.blocks=[{id:'class',tutorId:'a',kind:'batch',reason:'Class',start:at(570),end:at(600)}];
+ assert(reassess(s,{now}).slots.some(s=>s.id==='600'));
+ s.blocks[0].demo=true;assert(!reassess(s,{now}).slots.some(s=>s.id==='600'));
+ s.slots.find(s=>s.id==='660').tutorIds=['other'];assert(!reassess(s,{now}).slots.some(s=>s.id==='660'));
+});
+test('approved weekly allocation has 321 places, correct IST weekdays, no adjacent demos and idempotent publication',()=>{
+ assert.equal(approved.slots.reduce((n,s)=>n+s.tutors.length,0),321);
+ for(const t of approved.roster)for(let day=0;day<7;day++){
+  const starts=approved.slots.filter(s=>s.day===day&&s.tutors.includes(t.id)).map(s=>s.start).sort((a,b)=>a-b);
+  assert(starts.every((s,i)=>!i||s-starts[i-1]>=60));
+ }
+ const s={tutors:approved.roster.map(t=>({...t,languages:['English'],type:'demo'})),slots:[]};
+ const now=Date.parse('2026-12-07T00:00:00+05:30');
+ assert(extendPublishedSlots(s,now)>0);
+ assert.equal(s.slots.reduce((n,s)=>n+s.tutorIds.length,0),321*4);
+ assert.equal(extendPublishedSlots(s,now),0);
+ s.slots[0].active=false;extendPublishedSlots(s,now);assert.equal(s.slots[0].active,false);
+ assert(s.slots.every(s=>Date.parse(s.end)-Date.parse(s.start)===1800000));
+});
+test('short Trial dates and IST times parse; rescheduled records do not reserve tutor time',()=>{
+ assert.equal(sheetStart({date:'08/12/26',time:'7PM IST'}),'2026-12-08T19:00:00+05:30');
+ assert.equal(sheetStart({date:'12/08/2026',time:'7:30 PM IST'}),'2026-12-08T19:30:00+05:30');
+ const now=Date.parse('2026-12-08T10:00:00Z');
+ const r=operationalBlocks([{id:'a',name:'Tutor'}],[{row:1,tutor_name:'Tutor',date:'08/12/26',time:'7PM IST',demo_status:'Reschedule'}],new Date(now).toISOString(),now);
+ assert.equal(r.blocks.length,0);
+});
