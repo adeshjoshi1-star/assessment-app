@@ -193,3 +193,14 @@ test('operational sheet guard handles IST, future demos, old rows and stale sync
   assert.equal(Date.parse(result.blocks[0].end)-Date.parse(result.blocks[0].start),30*60000);
   assert.equal(operationalBlocks([],[],null,now).ready,false);
 });
+
+test('unassigned Trial holds protect public booking and keep student details private',async t=>{
+ const h=await harness(t),slotId=await setup(h);
+ h.setExternal({ready:true,warnings:[],blocks:[],unassigned:[{row:100,start,end:'2090-01-01T10:30:00+05:30',language:'Hindi',student_name:'Private Trial Student',phone:'123456789'}]});
+ const publicState=await fetch(h.url+'/public/slots').then(r=>r.json());assert.equal(publicState.slots.length,0);assert(!JSON.stringify(publicState).includes('Private Trial Student'));
+ const admin=(await h.call('/state')).data;assert.equal(admin.trialReservations.length,1);assert.equal(admin.trialReservations[0].studentName,'Private Trial Student');
+ const request={id:'trial-race-123456789',callerName:'Sneha',studentName:'New Student',phone:'987654321',age:8,language:'Hindi',slotId};
+ const response=await fetch(h.url+'/public/bookings',{method:'POST',headers:{'Content-Type':'application/json','test-shared':'session-123456789'},body:JSON.stringify(request)});assert.equal(response.status,400);
+ h.setExternal({ready:true,warnings:[],blocks:[],unassigned:[]});assert.equal((await h.call('/state')).data.trialReservations.length,0);
+ assert.equal((await fetch(h.url+'/public/slots').then(r=>r.json())).slots.length,1);
+});

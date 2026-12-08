@@ -1,0 +1,7 @@
+# Trial 2.0 capacity reservations
+
+The assessment app reads Trial 2.0 every 30 seconds. Assigned demos block their named tutor. Unassigned, scheduled rows with a student and language now reserve one active tutor with matching language and sufficient availability, excluding batch/individual classes, confirmed bookings and other demos plus the 30-minute demo break. Language alternatives such as Hindi/English require one matching language. Age matching remains deferred.
+
+Reservations are persisted separately in booking.db, keyed by student/phone, normalized start and language rather than mutable row number. Existing safe tutor choices are retained. Changed tutor availability may cause an internal hold to move; confirmed portal bookings are never moved. Reservations release when the row disappears, is assigned a tutor, is cancelled/rescheduled/completed, or its demo and break have elapsed. Each booking checks these holds inside its existing immediate SQLite transaction.
+
+The Bookings dashboard shows reserved tutors and rows that could not be reserved. Authenticated callers see row/time/language/tutor only; student names are administrator-only. Anonymous slot responses contain no reservation/student data. No cells in Trial 2.0 are written, no tutor notifications are sent, and these capacity holds are not assessment assignments. Operations can copy a reserved tutor into Column I to make the assignment explicit; the next sync replaces the automatic hold with the assigned-demo block.
