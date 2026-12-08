@@ -2,7 +2,8 @@
 const $ = id => document.getElementById(id);
 let state, selectedSlot, requestId, previewToken, reassignId, reassignOptions=[], refreshing = false;
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
-const format = value => new Intl.DateTimeFormat('en-IN', { timeZone:'Asia/Kolkata', dateStyle:'medium', timeStyle:'short' }).format(new Date(value));
+const dateFormatter = new Intl.DateTimeFormat('en-IN', { timeZone:'Asia/Kolkata', dateStyle:'medium', timeStyle:'short' });
+const format = value => dateFormatter.format(new Date(value));
 const dayOf = value => new Intl.DateTimeFormat('en-CA', { timeZone:'Asia/Kolkata', year:'numeric',month:'2-digit',day:'2-digit' }).format(new Date(value));
 const localISO = value => `${value}:00+05:30`;
 function notify(message, error=false) { $('notice').className = error ? 'error' : 'success'; $('notice').textContent = message; }
@@ -41,6 +42,7 @@ function render() {
   document.querySelectorAll('[data-tab]').forEach(b => { b.hidden = (['admin','imports'].includes(b.dataset.tab) && !admin) || (b.dataset.tab==='blocks' && !admin && !teacher) || (b.dataset.tab==='book' && teacher); });
   $('refreshed').textContent=`Checked ${format(state.assessedAt)}`;
   if (state.warnings?.length) notify(state.warnings.join(' '), true);
+  if(!$('filterDate').value && state.slots.length) $('filterDate').value=dayOf(state.slots.slice().sort((a,b)=>Date.parse(a.start)-Date.parse(b.start))[0].start);
   const language = $('filterLanguage').value;
   $('filterLanguage').innerHTML='<option value="">All languages</option>'+[...new Set(state.slots.map(s=>s.language))].sort().map(l=>`<option>${esc(l)}</option>`).join('');
   $('filterLanguage').value=language;

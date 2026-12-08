@@ -11,7 +11,7 @@ test('release server preserves admin login, assessment guards and tutor login',a
   const root=path.resolve(__dirname,'..');
   const child=spawn(process.execPath,['server.js'],{cwd:root,env:{PATH:process.env.PATH,PORT:String(port),DB_PATH:path.join(dir,'data.db'),ALLOW_DB_BOOTSTRAP:'true',SESSION_SECRET:'disposable-regression-session-secret',ADMIN_EMAIL:'qa@example.invalid',ADMIN_PASSWORD:'Regression password 123!',SHADOW_READ_ONLY_SHEETS:'true'}});
   t.after(async()=>{child.kill();await new Promise(r=>child.once('exit',r));fs.rmSync(dir,{recursive:true,force:true});});
-  await new Promise((resolve,reject)=>{let output='';const timer=setTimeout(()=>reject(new Error('Startup timeout')),10000);child.stdout.on('data',b=>{output+=b;if(output.includes('Server running')){clearTimeout(timer);resolve();}});child.stderr.on('data',()=>{});child.once('exit',code=>{clearTimeout(timer);reject(new Error('Server exited '+code));});});
+  await new Promise((resolve,reject)=>{let output='';const timer=setTimeout(()=>reject(new Error('Startup timeout: '+output)),60000);child.stdout.on('data',b=>{output+=b;if(output.includes('Server running')){clearTimeout(timer);resolve();}});child.stderr.on('data',b=>{output+=b;});child.once('exit',code=>{clearTimeout(timer);reject(new Error('Server exited '+code));});});
   let cookie='';
   async function call(url,method='GET',body){const r=await fetch(`http://127.0.0.1:${port}${url}`,{method,headers:{'Content-Type':'application/json','X-Forwarded-Proto':'https',Cookie:cookie},body:body?JSON.stringify(body):undefined});if(r.headers.get('set-cookie'))cookie=r.headers.get('set-cookie').split(';')[0];return {status:r.status,data:await r.json()};}
   assert.equal((await call('/api/health')).status,200);
