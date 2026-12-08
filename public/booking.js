@@ -25,6 +25,30 @@ function renderSlots() {
   const slots = state.slots.filter(s => (!date || dayOf(s.start) === date) && (!lang || s.language === lang) && (!age || (Number(age)>=s.minAge && Number(age)<=s.maxAge)));
   $('slotCards').innerHTML = slots.length ? slots.sort((a,b) => Date.parse(a.start)-Date.parse(b.start)).map(s => `<article class="slot-card"><p class="eyebrow">${esc(s.language)} · AGES ${s.minAge}–${s.maxAge}</p><h2>${esc(format(s.start))}</h2><p>Until ${esc(format(s.end))}</p><p class="capacity">${s.remaining} ${s.remaining===1?'place':'places'} available</p><p>${s.tutors.length} eligible tutor${s.tutors.length===1?'':'s'}</p><button class="primary" data-book="${esc(s.id)}">Choose this slot</button></article>`).join('') : '<div class="empty"><h2>No available slots</h2><p>Try another date, language or age. Your admin may need to add tutor availability and slot capacity.</p></div>';
 }
+function renderBookings() {
+  const admin=state.user.role==='admin', teacher=state.user.role==='teacher';
+  const demoDate=$('bookingDemoDate').value, bookedDate=$('bookingCreatedDate').value;
+  const [sortField,direction]=$('bookingSort').value.split(':');
+  const sign=direction==='desc'?-1:1;
+  const matchesDemo=b=>!demoDate || dayOf(b.start)===demoDate;
+  const compareDemo=(a,b)=>sign*(Date.parse(a.start)-Date.parse(b.start));
+  const bookings=state.bookings.filter(b=>matchesDemo(b) && (!bookedDate || (Number.isFinite(Date.parse(b.createdAt)) && dayOf(b.createdAt)===bookedDate))).sort((a,b)=>{
+    const left=Date.parse(a[sortField]), right=Date.parse(b[sortField]);
+    if(!Number.isFinite(left)) return Number.isFinite(right)?1:0;
+    if(!Number.isFinite(right)) return -1;
+    return sign*(left-right) || Date.parse(a.start)-Date.parse(b.start);
+  });
+  $('bookingCount').textContent=`Showing ${bookings.length} of ${state.bookings.length} bookings`;
+  $('bookingList').innerHTML=table(['Student / Phone','Booking agent','Booked at (IST)','Demo date & time (IST)','Tutor','Status','Actions'],bookings.map(b=>row([
+    `${esc(b.studentName)}<br>${esc(b.phone)}`,esc(b.callerName || state.agents?.find(a=>a.id===b.agentId)?.name || 'Account booking'),esc(b.createdAt && Number.isFinite(Date.parse(b.createdAt)) ? format(b.createdAt) : 'Not recorded'),esc(format(b.start)),esc(tutorName(b.tutorId)),esc(b.status),
+    b.status==='cancelled'||teacher?'':`<button data-cancel-booking="${esc(b.id)}">Cancel</button>${admin?`<button data-reassign="${esc(b.id)}">Reassign / reschedule</button>`:''}`])));
+  if(!bookings.length) $('bookingList').innerHTML='<p>No bookings match these dates.</p>';
+  const trialHolds=(state.trialReservations||[]).filter(matchesDemo), trialIssues=(state.trialIssues||[]).filter(matchesDemo);
+  $('trialPanel').hidden=!(state.trialReservations?.length || state.trialIssues?.length);
+  $('trialReservations').innerHTML=table(['Trial row','Demo date & time (IST)','Language','Reserved tutor','Reserved at (IST)'],trialHolds.slice().sort(compareDemo).map(h=>row([esc(h.row),esc(format(h.start)),esc(h.language),esc(h.tutorName),esc(format(h.reservedAt))])));
+  if(!trialHolds.length) $('trialReservations').innerHTML='<p>No reservations match the demo date.</p>';
+  $('trialIssues').innerHTML=trialIssues.length?'<h3>Could not reserve a tutor</h3>'+table(['Trial row','Demo date & time (IST)','Language','Issue'],trialIssues.slice().sort(compareDemo).map(h=>row([esc(h.row),esc(format(h.start)),esc(h.language),esc(h.reason)]))):'';
+}
 function render() {
   const role=state.user.role, admin=role==='admin', teacher=role==='teacher';
   if (teacher) {
@@ -47,13 +71,7 @@ function render() {
   $('filterLanguage').innerHTML='<option value="">All languages</option>'+[...new Set(state.slots.map(s=>s.language))].sort().map(l=>`<option>${esc(l)}</option>`).join('');
   $('filterLanguage').value=language;
   renderSlots();
-  $('bookingList').innerHTML=table(['Student / Phone','Booking agent','Booked at (IST)','Demo date & time (IST)','Tutor','Status','Actions'],state.bookings.slice().sort((a,b)=>Date.parse(b.start)-Date.parse(a.start)).map(b=>row([
-    `${esc(b.studentName)}<br>${esc(b.phone)}`,esc(b.callerName || state.agents?.find(a=>a.id===b.agentId)?.name || 'Account booking'),esc(b.createdAt && Number.isFinite(Date.parse(b.createdAt)) ? format(b.createdAt) : 'Not recorded'),esc(format(b.start)),esc(tutorName(b.tutorId)),esc(b.status),
-    b.status==='cancelled'||teacher?'':`<button data-cancel-booking="${esc(b.id)}">Cancel</button>${admin?`<button data-reassign="${esc(b.id)}">Reassign / reschedule</button>`:''}`])));
-  const trialHolds=state.trialReservations||[], trialIssues=state.trialIssues||[];
-  $('trialPanel').hidden=!trialHolds.length&&!trialIssues.length;
-  $('trialReservations').innerHTML=table(['Trial row','Demo date & time (IST)','Language','Reserved tutor','Reserved at (IST)'],trialHolds.slice().sort((a,b)=>Date.parse(a.start)-Date.parse(b.start)).map(h=>row([esc(h.row),esc(format(h.start)),esc(h.language),esc(h.tutorName),esc(format(h.reservedAt))])));
-  $('trialIssues').innerHTML=trialIssues.length?'<h3>Could not reserve a tutor</h3>'+table(['Trial row','Demo date & time (IST)','Language','Issue'],trialIssues.map(h=>row([esc(h.row),esc(format(h.start)),esc(h.language),esc(h.reason)]))):'';
+  renderBookings();
   $('conflictPanel').hidden=!(state.conflicts?.length);
   $('conflicts').innerHTML=(state.conflicts||[]).map(c=>{const b=state.bookings.find(b=>b.id===c.bookingId);return `<div class="conflict"><strong>${esc(b?.studentName || c.bookingId)} · ${esc(tutorName(c.tutorId))}</strong><p>${c.reasons.map(esc).join('<br>')}</p></div>`;}).join('');
   const tutors = state.tutors || [];
@@ -128,6 +146,8 @@ $('closeReassign').onclick=()=>$('reassignDialog').close();
 form('reassignForm',async d=>{try{await api(`/bookings/${reassignId}/reassign`,'POST',d);$('reassignDialog').close();notify('Booking reassigned.');await refresh();}catch(e){$('reassignError').textContent=e.message;throw e;}});
 for(const id of ['tutorForm','slotForm']){const label=document.createElement('label');label.className='wide';label.textContent=id==='tutorForm'?'Additional eligibility (JSON, optional), e.g. {"level":["beginner","advanced"]}':'Additional requirements (JSON, optional), e.g. {"level":"beginner"}';const input=document.createElement('input');input.name='parameters';input.placeholder='{}';label.append(input);$(id).insertBefore(label,$(id).querySelector('button'));}
 ['filterDate','filterLanguage','filterAge'].forEach(id=>$(id).addEventListener('input',()=>state&&renderSlots()));
+['bookingDemoDate','bookingCreatedDate','bookingSort'].forEach(id=>$(id).addEventListener('change',()=>state&&renderBookings()));
+$('clearBookingFilters').onclick=()=>{$('bookingDemoDate').value='';$('bookingCreatedDate').value='';$('bookingSort').value='start:asc';if(state)renderBookings();};
 $('logout').onclick=async()=>{await fetch('/api/logout',{method:'POST'});location.reload();};
 async function boot(){try{const me=await api('/me');if(!me.user){$('loginPanel').hidden=false;$('workspace').hidden=true;return;}await refresh();const requested=location.hash.slice(1);const allowed=me.user.role==='admin'?['book','bookings','blocks','admin','imports']:me.user.role==='teacher'?['bookings','blocks']:['book','bookings'];showTab(allowed.includes(requested)?requested:me.user.role==='teacher'?'blocks':'book');}catch(e){notify(e.message,true);}}
 setInterval(()=>{if(state&&!document.hidden)refresh();},60000);
