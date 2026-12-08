@@ -47,8 +47,8 @@ function render() {
   $('filterLanguage').innerHTML='<option value="">All languages</option>'+[...new Set(state.slots.map(s=>s.language))].sort().map(l=>`<option>${esc(l)}</option>`).join('');
   $('filterLanguage').value=language;
   renderSlots();
-  $('bookingList').innerHTML=table(['Student / Phone','Caller','Date & time (IST)','Tutor','Status','Actions'],state.bookings.slice().sort((a,b)=>Date.parse(b.start)-Date.parse(a.start)).map(b=>row([
-    `${esc(b.studentName)}<br>${esc(b.phone)}`,esc(b.callerName || state.agents?.find(a=>a.id===b.agentId)?.name || 'Account booking'),esc(format(b.start)),esc(tutorName(b.tutorId)),esc(b.status),
+  $('bookingList').innerHTML=table(['Student / Phone','Booking agent','Booked at (IST)','Demo date & time (IST)','Tutor','Status','Actions'],state.bookings.slice().sort((a,b)=>Date.parse(b.start)-Date.parse(a.start)).map(b=>row([
+    `${esc(b.studentName)}<br>${esc(b.phone)}`,esc(b.callerName || state.agents?.find(a=>a.id===b.agentId)?.name || 'Account booking'),esc(b.createdAt && Number.isFinite(Date.parse(b.createdAt)) ? format(b.createdAt) : 'Not recorded'),esc(format(b.start)),esc(tutorName(b.tutorId)),esc(b.status),
     b.status==='cancelled'||teacher?'':`<button data-cancel-booking="${esc(b.id)}">Cancel</button>${admin?`<button data-reassign="${esc(b.id)}">Reassign / reschedule</button>`:''}`])));
   $('conflictPanel').hidden=!(state.conflicts?.length);
   $('conflicts').innerHTML=(state.conflicts||[]).map(c=>{const b=state.bookings.find(b=>b.id===c.bookingId);return `<div class="conflict"><strong>${esc(b?.studentName || c.bookingId)} · ${esc(tutorName(c.tutorId))}</strong><p>${c.reasons.map(esc).join('<br>')}</p></div>`;}).join('');
