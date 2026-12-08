@@ -36,6 +36,9 @@ test('approved weekly allocation has 321 places, correct IST weekdays, no adjace
 });
 test('short Trial dates and IST times parse; rescheduled records do not reserve tutor time',()=>{
  assert.equal(sheetStart({date:'08/12/26',time:'7PM IST'}),'2026-12-08T19:00:00+05:30');
+ assert.equal(sheetStart({date:'8/12/26',time:'3.00 PM IST'}),'2026-12-08T15:00:00+05:30');
+ assert.equal(sheetStart({date:'2026-12-08 10:30:00',time:'4:00 PM IST'}),'2026-12-08T16:00:00+05:30');
+ assert.equal(sheetStart({date:'2026-12-08 16:00:00',time:'9:30 PM IST'}),'2026-12-08T21:30:00+05:30');
  assert.equal(sheetStart({date:'12/08/2026',time:'7:30 PM IST'}),'2026-12-08T19:30:00+05:30');
  const now=Date.parse('2026-12-08T10:00:00Z');
  const r=operationalBlocks([{id:'a',name:'Tutor'}],[{row:1,tutor_name:'Tutor',date:'08/12/26',time:'7PM IST',demo_status:'Reschedule'}],new Date(now).toISOString(),now);
