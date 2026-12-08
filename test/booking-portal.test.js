@@ -13,7 +13,7 @@ async function harness(t) {
   users.exec("CREATE TABLE users(id INTEGER PRIMARY KEY, name TEXT, role TEXT); INSERT INTO users VALUES(1,'Admin','admin'),(2,'Tutor A','teacher'),(3,'Tutor B','teacher');");
   const app=express();app.use(express.json());
   // Only this disposable test harness uses a header to select a test session.
-  app.use((req,res,next)=>{req.session={userId:Number(req.get('test-user'))||null, bookingAgent:req.get('test-agent')};next();});
+  app.use((req,res,next)=>{req.session={userId:Number(req.get('test-user'))||null, bookingAgent:req.get('test-agent'),sharedBookingId:req.get('test-shared')};next();});
   let external={blocks:[],warnings:[],ready:true};
   app.use('/api/booking',createBookingPortal({db,users,bcrypt,externalSchedule:()=>external,
     sameOrigin:(req,res,next)=>req.get('origin')==='https://evil.example'?res.status(403).end():next(),
@@ -86,6 +86,33 @@ test('concurrent adjacent demos reserve a tutor only once and cancellation resto
   assert.equal((await h.call('/state')).data.slots.length,0);
   await h.call(`/bookings/${saved.id}/cancel`,'POST',{reason:'Test cancellation'});
   assert.equal((await h.call('/state')).data.slots.length,2);
+});
+
+test('shared callers book atomically without authentication and cannot access private records',async t=>{
+  const h=await harness(t),slotId=await setup(h);
+  const publicCall=async(path,body,session='anonymous-a',origin)=>{
+    const r=await fetch(h.url+'/public/'+path,{method:body?'POST':'GET',headers:{'Content-Type':'application/json',...(session?{'test-shared':session}:{}),...(origin?{origin}:{})},body:body?JSON.stringify(body):undefined});
+    return {status:r.status,data:await r.json(),cache:r.headers.get('cache-control')};
+  };
+  const listing=await publicCall('slots');
+  assert.equal(listing.status,200);assert.equal(listing.cache,'no-store');assert.equal(listing.data.slots.length,1);
+  for(const privateKey of ['bookings','agents','accounts','audit','blocks','availability'])assert.equal(listing.data[privateKey],undefined);
+  const body={id:'shared-request-one-123',slotId,age:8,studentName:'Private student',phone:'+919111111111',callerName:'Caller A',agentId:'forged-admin'};
+  assert.equal((await publicCall('bookings',body,'')).status,400);
+  const results=await Promise.all([publicCall('bookings',body),publicCall('bookings',{...body,id:'shared-request-two-123',phone:'+919222222222',callerName:'Caller B'},'anonymous-b')]);
+  assert.deepEqual(results.map(r=>r.status).sort(),[200,400]);
+  const saved=(await h.call('/state')).data.bookings[0];
+  assert(saved.agentId.startsWith('shared:anonymous-'));assert.notEqual(saved.agentId,'forged-admin');assert.equal(saved.source,'shared-link');assert(saved.callerName);
+  const owner=saved.agentId.slice(7),retry={...body,id:saved.id};
+  const repeated=await publicCall('bookings',retry,owner);assert.equal(repeated.status,200);
+  assert.equal(repeated.data.booking.phone,undefined);assert.equal(repeated.data.booking.studentName,undefined);
+  assert.equal((await publicCall('bookings',retry,'different-session')).status,400);
+  assert.equal((await publicCall('slots')).data.slots.length,0);
+  assert.equal((await h.call('/state','GET',null,'')).status,401);
+  await h.call(`/bookings/${saved.id}/cancel`,'POST',{reason:'Test cancellation'});
+  assert.equal((await publicCall('slots')).data.slots.length,1);
+  h.setExternal({blocks:[],warnings:['Private source issue'],ready:false});
+  const stale=await publicCall('slots');assert.equal(stale.data.slots.length,0);assert(!JSON.stringify(stale.data).includes('Private source issue'));
 });
 test('stale operational schedule pauses bookings and blocks are enforced',async t=>{
   const h=await harness(t),slotId=await setup(h);
