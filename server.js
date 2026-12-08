@@ -1102,6 +1102,7 @@ async function syncTutorCodesToSheet() {
 }
 
 let sheetDataCache = [];
+let bookingSheetDataCache = [];
 let lastSync = null;
 let pendingLargeSheetDrop = null;
 
@@ -1191,12 +1192,14 @@ async function syncSheet() {
       assessmentsByBasicIdentity.set(basicKey, basicMatches);
     }
     const entries = [];
+    const bookingEntries = [];
     for (let i = 0; i < rows.length; i++) {
       const r = rows[i];
-      if (r[0] === 'ETE - please don\'t delete' || ((!r[0] || r[0].trim() === '') && (!r[8] || r[8].trim() === ''))) continue;
+      if (r[0] === 'ETE - please don\'t delete') continue;
       if (i + 1 < 2) continue;
       const rawName = (r[8] || '').trim();
       const normalized = normalizeTutorName(rawName);
+      if (i >= 1 && (r[6] || r[7])) bookingEntries.push({row:i+1, date:String(r[6]||'').trim(), time:String(r[7]||'').trim(), tutor_name:normalized||'', demo_status:String(r[0]||'').trim(), student_name:String(r[9]||'').trim(), language:String(r[12]||'').trim(), phone:String(r[17]||'').trim()});
       if (!normalized) continue;
       const entry = {
         row: i + 1,
@@ -1258,6 +1261,7 @@ async function syncSheet() {
       lastSync = new Date().toISOString();
       return;
     }
+    bookingSheetDataCache = bookingEntries;
     sheetDataCache = filtered;
     lastSync = new Date().toISOString();
     console.log(`Sheet synced: ${filtered.length} entries (filtered from ${entries.length})`);
@@ -2328,7 +2332,7 @@ try {
   const bookingDb = new Database(path.join(path.dirname(DB_PATH), 'booking.db'));
   app.use('/api/booking', createBookingPortal({ db: bookingDb, users: db,
     sameOrigin: requireSameOrigin, loginRateLimit, bcrypt,
-    externalSchedule: tutors => operationalBlocks(tutors, sheetDataCache, lastSync),
+    externalSchedule: tutors => operationalBlocks(tutors, bookingSheetDataCache, lastSync),
   }));
 } catch (error) {
   console.error('Booking portal initialization failed:', error.message);
