@@ -2,9 +2,11 @@
 const $ = id => document.getElementById(id);
 let state, selectedSlot, requestId, previewToken, reassignId, reassignOptions=[], refreshing = false;
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
-const dateFormatter = new Intl.DateTimeFormat('en-IN', { timeZone:'Asia/Kolkata', dateStyle:'medium', timeStyle:'short' });
+const dateFormatter = new Intl.DateTimeFormat('en-IN', { timeZone:'Asia/Kolkata', day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit' });
 const format = value => dateFormatter.format(new Date(value));
 const dayOf = value => new Intl.DateTimeFormat('en-CA', { timeZone:'Asia/Kolkata', year:'numeric',month:'2-digit',day:'2-digit' }).format(new Date(value));
+const filterISO=value=>/^\d{2}\/\d{2}\/\d{4}$/.test(value)?value.split('/').reverse().join('-'):value;
+const filterDisplay=value=>value.split('-').reverse().join('/');
 const localISO = value => `${value}:00+05:30`;
 function notify(message, error=false) { $('notice').className = error ? 'error' : 'success'; $('notice').textContent = message; }
 async function api(path, method='GET', body) {
@@ -21,13 +23,13 @@ function showTab(tab) {
   document.querySelectorAll('[data-tab]').forEach(b => b.classList.toggle('selected', b.dataset.tab === tab));
 }
 function renderSlots() {
-  const lang = $('filterLanguage').value, age = $('filterAge').value, date = $('filterDate').value;
+  const lang = $('filterLanguage').value, age = $('filterAge').value, date = filterISO($('filterDate').value);
   const slots = state.slots.filter(s => (!date || dayOf(s.start) === date) && (!lang || s.language === lang) && (!age || (Number(age)>=s.minAge && Number(age)<=s.maxAge)));
   $('slotCards').innerHTML = slots.length ? slots.sort((a,b) => Date.parse(a.start)-Date.parse(b.start)).map(s => `<article class="slot-card"><p class="eyebrow">${esc(s.language)} · AGES ${s.minAge}–${s.maxAge}</p><h2>${esc(format(s.start))}</h2><p>Until ${esc(format(s.end))}</p><p class="capacity">${s.remaining} ${s.remaining===1?'place':'places'} available</p><p>${s.tutors.length} eligible tutor${s.tutors.length===1?'':'s'}</p><button class="primary" data-book="${esc(s.id)}">Choose this slot</button></article>`).join('') : '<div class="empty"><h2>No available slots</h2><p>Try another date, language or age. Your admin may need to add tutor availability and slot capacity.</p></div>';
 }
 function renderBookings() {
   const admin=state.user.role==='admin', teacher=state.user.role==='teacher';
-  const demoDate=$('bookingDemoDate').value, bookedDate=$('bookingCreatedDate').value;
+  const demoDate=filterISO($('bookingDemoDate').value), bookedDate=filterISO($('bookingCreatedDate').value);
   const [sortField,direction]=$('bookingSort').value.split(':');
   const sign=direction==='desc'?-1:1;
   const matchesDemo=b=>!demoDate || dayOf(b.start)===demoDate;
@@ -39,8 +41,8 @@ function renderBookings() {
     return sign*(left-right) || Date.parse(a.start)-Date.parse(b.start);
   });
   $('bookingCount').textContent=`Showing ${bookings.length} of ${state.bookings.length} bookings`;
-  $('bookingList').innerHTML=table(['Student / Phone','Booking agent','Booked at (IST)','Demo date & time (IST)','Tutor','Status','Actions'],bookings.map(b=>row([
-    `${esc(b.studentName)}<br>${esc(b.phone)}`,esc(b.callerName || state.agents?.find(a=>a.id===b.agentId)?.name || 'Account booking'),esc(b.createdAt && Number.isFinite(Date.parse(b.createdAt)) ? format(b.createdAt) : 'Not recorded'),esc(format(b.start)),esc(tutorName(b.tutorId)),esc(b.status),
+  $('bookingList').innerHTML=table(['Reservation / Student','Booking agent','Booked at (IST)','Demo date & time (IST)','Tutor','Status','Actions'],bookings.map(b=>row([
+    `${esc(b.studentName || 'Slot reservation')}<br>${esc(b.phone || b.id)}`,esc(b.callerName || state.agents?.find(a=>a.id===b.agentId)?.name || 'Account booking'),esc(b.createdAt && Number.isFinite(Date.parse(b.createdAt)) ? format(b.createdAt) : 'Not recorded'),esc(format(b.start)),esc(tutorName(b.tutorId)),esc(b.status),
     b.status==='cancelled'||teacher?'':`<button data-cancel-booking="${esc(b.id)}">Cancel</button>${admin?`<button data-reassign="${esc(b.id)}">Reassign / reschedule</button>`:''}`])));
   if(!bookings.length) $('bookingList').innerHTML='<p>No bookings match these dates.</p>';
   const trialHolds=(state.trialReservations||[]).filter(matchesDemo), trialIssues=(state.trialIssues||[]).filter(matchesDemo);
@@ -66,7 +68,7 @@ function render() {
   document.querySelectorAll('[data-tab]').forEach(b => { b.hidden = (['admin','imports'].includes(b.dataset.tab) && !admin) || (b.dataset.tab==='blocks' && !admin && !teacher) || (b.dataset.tab==='book' && teacher); });
   $('refreshed').textContent=`Checked ${format(state.assessedAt)}`;
   if (state.warnings?.length) notify(state.warnings.join(' '), true);
-  if(!$('filterDate').value && state.slots.length) $('filterDate').value=dayOf(state.slots.slice().sort((a,b)=>Date.parse(a.start)-Date.parse(b.start))[0].start);
+  if(!$('filterDate').value && state.slots.length) $('filterDate').value=filterDisplay(dayOf(state.slots.slice().sort((a,b)=>Date.parse(a.start)-Date.parse(b.start))[0].start));
   const language = $('filterLanguage').value;
   $('filterLanguage').innerHTML='<option value="">All languages</option>'+[...new Set(state.slots.map(s=>s.language))].sort().map(l=>`<option>${esc(l)}</option>`).join('');
   $('filterLanguage').value=language;
@@ -77,7 +79,7 @@ function render() {
   const tutors = state.tutors || [];
   $('availabilityList').innerHTML=table(['Tutor','Start / End (IST)','Action'],(state.availability||[]).slice().sort((a,b)=>Date.parse(b.start)-Date.parse(a.start)).map(a=>row([esc(tutorName(a.tutorId)),`${esc(format(a.start))}<br>${esc(format(a.end))}`,`<button data-remove-availability="${esc(a.id)}">Remove</button>`])));
   document.querySelectorAll('.tutor-picker').forEach(s => { const old=s.value; s.innerHTML=tutors.map(t=>`<option value="${esc(t.id)}">${esc(t.name)}</option>`).join(''); if(tutors.some(t=>t.id===old))s.value=old; });
-  $('blockList').innerHTML=table(['Tutor','From / To (IST)','Type','Reason','Action'],(state.blocks||[]).filter(b=>b.status!=='cancelled').map(b=>row([esc(tutorName(b.tutorId)),`${esc(format(b.start))}<br>${esc(format(b.end))}`,esc(b.kind),esc(b.reason),admin||b.createdBy===state.user.id?`<button data-remove-block="${esc(b.id)}">Remove block</button>`:''])));
+  $('blockList').innerHTML=table(['Tutor','From / To (IST)','Type','Reason','Status','Action'],(state.blocks||[]).filter(b=>b.status!=='cancelled').map(b=>row([esc(tutorName(b.tutorId)),`${esc(format(b.start))}<br>${esc(format(b.end))}`,esc(b.kind),esc(b.reason),esc(b.status || 'active'),admin&&b.status==='pending'?`<button data-review-block="${esc(b.id)}" data-decision="approve">Approve</button><button data-review-block="${esc(b.id)}" data-decision="reject">Reject</button>`:admin||b.createdBy===state.user.id?`<button data-remove-block="${esc(b.id)}">Remove block</button>`:''])));
   if(admin) {
     const selected=$('accountPicker').value;
     $('accountPicker').innerHTML=state.accounts.map(a=>`<option value="${a.id}">${esc(a.name)} (ID ${a.id})</option>`).join('');
@@ -103,7 +105,7 @@ function form(id, handler) {
 form('loginForm',async data=>{await api('/login','POST',data);await boot();});
 form('tutorForm',async d=>{await api('/tutors','POST',{...d,parameters:JSON.parse(d.parameters||'{}'),languages:d.languages.split(',').map(s=>s.trim()).filter(Boolean),minAge:Number(d.minAge),maxAge:Number(d.maxAge),active:d.active==='true'});notify('Tutor saved.');await refresh();});
 form('availabilityForm',async d=>{await api('/availability','POST',{...d,start:localISO(d.start),end:localISO(d.end)});notify('Availability saved.');await refresh();});
-form('blockForm',async d=>{await api('/blocks','POST',{...d,start:localISO(d.start),end:localISO(d.end)});notify('Blocked period saved. Existing booking conflicts are flagged for review.');await refresh();});
+form('blockForm',async d=>{await api('/blocks','POST',{...d,start:localISO(d.start),end:localISO(d.end)});notify(state.user.role==='teacher' && d.kind==='unavailable'?'Time-off request sent for admin approval.':'Blocked period saved.');await refresh();});
 form('slotForm',async d=>{
   const weekdays=d.weekdays?d.weekdays.split(',').map(n=>Number(n.trim())):[];
   if(weekdays.some(n=>!Number.isInteger(n)||n<0||n>6))throw new Error('Weekdays must be 0–6');
@@ -111,8 +113,8 @@ form('slotForm',async d=>{
 });
 form('agentForm',async (d,f)=>{await api('/agents','POST',d);f.reset();notify('Caller account created. Share the password privately.');await refresh();});
 form('bookingForm',async d=>{
-  const result=await api('/bookings','POST',{...d,id:requestId,slotId:selectedSlot.id,language:selectedSlot.language,age:Number(d.age),tutorId:d.tutorId||null});
-  $('bookDialog').close();notify(`Demo booked for ${result.booking.studentName} at ${format(result.booking.start)}.`);await refresh();showTab('bookings');
+  const result=await api('/bookings','POST',{...d,id:requestId,slotId:selectedSlot.id,language:selectedSlot.language,tutorId:d.tutorId||null});
+  $('bookDialog').close();notify(`Demo booked at ${format(result.booking.start)}.`);await refresh();showTab('bookings');
 });
 form('importForm',async(d,f)=>{
   previewToken=null;$('importPreview').hidden=true;
@@ -129,9 +131,10 @@ document.addEventListener('click',async event=>{
   const d=button.dataset;
   try{
     if(d.tab)showTab(d.tab);
-    if(d.book){selectedSlot=state.slots.find(s=>s.id===d.book);requestId=crypto.randomUUID();$('selectedSlot').textContent=`${selectedSlot.language} · ${format(selectedSlot.start)} · ages ${selectedSlot.minAge}–${selectedSlot.maxAge}`;$('bookingTutor').innerHTML='<option value="">No preference — assign available tutor</option>'+selectedSlot.tutors.map(t=>`<option value="${esc(t.id)}">${esc(t.name)} · ${esc(t.type)}</option>`).join('');$('bookingForm').reset();$('bookingError').textContent='';$('bookingForm').elements.age.value=$('filterAge').value;$('bookDialog').showModal();}
+    if(d.book){selectedSlot=state.slots.find(s=>s.id===d.book);requestId=crypto.randomUUID();$('selectedSlot').textContent=`${selectedSlot.language} · ${format(selectedSlot.start)} · ages ${selectedSlot.minAge}–${selectedSlot.maxAge}`;$('bookingTutor').innerHTML='<option value="">No preference — assign available tutor</option>'+selectedSlot.tutors.map(t=>`<option value="${esc(t.id)}">${esc(t.name)} · ${esc(t.type)}</option>`).join('');$('bookingForm').reset();$('bookingError').textContent='';$('bookDialog').showModal();}
     if(d.cancelBooking){const reason=prompt('Reason for cancelling this demo:');if(!reason)return;await api(`/bookings/${d.cancelBooking}/cancel`,'POST',{reason});notify('Booking cancelled.');await refresh();}
     if(d.reassign){reassignId=d.reassign;reassignOptions=(await api(`/bookings/${reassignId}/options`)).slots;if(!reassignOptions.length)throw new Error('No eligible replacement slots available. Add tutor availability first.');$('reassignSlot').innerHTML=reassignOptions.map(s=>`<option value="${esc(s.id)}">${esc(format(s.start))} · ${esc(s.language)}</option>`).join('');updateReassignTutors();$('reassignError').textContent='';$('reassignDialog').showModal();}
+    if(d.reviewBlock){await api(`/blocks/${d.reviewBlock}/review`,'POST',{decision:d.decision});notify('Time-off request reviewed.');await refresh();}
     if(d.removeBlock&&confirm('Remove this blocked period?')){await api(`/blocks/${d.removeBlock}`,'DELETE');notify('Blocked period removed.');await refresh();}
     if(d.removeAvailability&&confirm('Remove availability? Existing booked demos will be flagged, not cancelled.')){await api(`/availability/${encodeURIComponent(d.removeAvailability)}`,'DELETE');await refresh();}
     if(d.capacity){const value=prompt('New capacity (0 closes this slot):');if(value===null)return;await api(`/slots/${d.capacity}`,'PATCH',{capacity:Number(value)});await refresh();}

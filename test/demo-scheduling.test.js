@@ -41,6 +41,9 @@ test('unavailability reasons produce conflicts without moving existing bookings'
   const before = JSON.stringify(state.bookings);
   state.blocks.push(planBlock(state, { id: 'block1', tutorId: 'a', start, end,
     kind: 'unavailable', reason: 'Medical appointment' }, { id: 'a', tutorId: 'a', role: 'teacher' }));
+  assert.equal(state.blocks[0].status,'pending');
+  assert.equal(reassess(state,{now}).conflicts.length,0);
+  state.blocks[0].status='active';
   const result = reassess(state, { now });
   assert.deepEqual(result.conflicts[0].reasons, ['unavailable: Medical appointment']);
   assert.equal(JSON.stringify(state.bookings), before);
