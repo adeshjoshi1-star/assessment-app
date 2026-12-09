@@ -1,6 +1,6 @@
 'use strict';
 const $ = id => document.getElementById(id);
-let state, selectedSlot, requestId, previewToken, reassignId, reassignOptions=[], refreshing = false;
+let slotOffSelection, state, selectedSlot, requestId, previewToken, reassignId, reassignOptions=[], refreshing = false;
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
 const dateFormatter = new Intl.DateTimeFormat('en-IN', { timeZone:'Asia/Kolkata', day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit' });
 const format = value => dateFormatter.format(new Date(value));
@@ -26,6 +26,26 @@ function renderSlots() {
   const lang = $('filterLanguage').value, age = '', date = filterISO($('filterDate').value);
   const slots = state.slots.filter(s => (!date || dayOf(s.start) === date) && (!lang || s.language === lang) && (!age || (Number(age)>=s.minAge && Number(age)<=s.maxAge)));
   $('slotCards').innerHTML = slots.length ? slots.sort((a,b) => Date.parse(a.start)-Date.parse(b.start)).map(s => `<article class="slot-card"><p class="eyebrow">${esc(s.language)} · AGES ${s.minAge}–${s.maxAge}</p><h2>${esc(format(s.start))}</h2><p>Until ${esc(format(s.end))}</p><p class="capacity">${s.remaining} ${s.remaining===1?'place':'places'} available</p><p>${s.tutors.length} eligible tutor${s.tutors.length===1?'':'s'}</p><button class="primary" data-book="${esc(s.id)}">Choose this slot</button></article>`).join('') : '<div class="empty"><h2>No available slots</h2><p>Try another date, language or age. Your admin may need to add tutor availability and slot capacity.</p></div>';
+}
+function renderMySlots() {
+  if(state.user.role!=='teacher')return;
+  const select=$('mySlotDay'), today=dayOf(new Date()), old=select.value;
+  const days=Array.from({length:28},(_,i)=>dayOf(new Date(Date.parse(today+'T12:00:00+05:30')+i*86400000)));
+  select.innerHTML=days.map(d=>`<option value="${d}">${filterDisplay(d)}</option>`).join('');
+  select.value=days.includes(old)?old:today;
+  const date=select.value, groups=new Map();
+  for(const slot of state.slots.filter(s=>dayOf(s.start)===date)) {
+    const key=Date.parse(slot.start)+':'+Date.parse(slot.end);
+    if(!groups.has(key))groups.set(key,{...slot,languages:[]});
+    groups.get(key).languages.push(slot.language);
+  }
+  const requests=(state.blocks||[]).filter(b=>b.kind==='unavailable'&&b.status!=='cancelled'&&dayOf(b.start)<=date&&dayOf(b.end)>=date);
+  $('mySlotCards').innerHTML=[...groups.values()].sort((a,b)=>Date.parse(a.start)-Date.parse(b.start)).map(s=>{
+    const pending=requests.some(b=>b.status==='pending'&&Date.parse(b.start)<Date.parse(s.end)&&Date.parse(s.start)<Date.parse(b.end));
+    return `<article class="slot-card"><h2>${esc(format(s.start))}</h2><p>Until ${esc(format(s.end))}</p><p>${esc([...new Set(s.languages)].join(', '))}</p><p>${pending?'Pending admin approval — still available for demos':'Available for demo assignment'}</p><button data-slot-off="${esc(s.id)}" ${pending?'disabled':''}>${pending?'Awaiting approval':'Request unavailable'}</button></article>`;
+  }).join('') || '<p class="panel">No available demo slots for this day.</p>';
+  const status=b=>b.status==='pending'?'Pending admin approval — not confirmed':b.status==='active'?'Approved — unavailable':b.status==='rejected'?'Rejected — unavailability not approved':b.status;
+  $('mySlotRequests').innerHTML=requests.length?table(['Slot (IST)','Reason','Approval status'],requests.map(b=>row([`${esc(format(b.start))}<br>${esc(format(b.end))}`,esc(b.reason),esc(status(b))]))):'<p>No time-off requests for this day.</p>';
 }
 function renderBookings() {
   const admin=state.user.role==='admin', teacher=state.user.role==='teacher';
@@ -65,7 +85,7 @@ function render() {
   $('identity').textContent=`${state.user.name} · ${role}`;
   $('logout').hidden=false; $('loginPanel').hidden=true; $('workspace').hidden=false;
   document.querySelectorAll('.admin-only').forEach(e => { e.hidden=!admin; });
-  document.querySelectorAll('[data-tab]').forEach(b => { b.hidden = (['admin','imports'].includes(b.dataset.tab) && !admin) || (b.dataset.tab==='blocks' && !admin && !teacher) || (b.dataset.tab==='book' && teacher); });
+  document.querySelectorAll('[data-tab]').forEach(b => { b.hidden = (['admin','imports'].includes(b.dataset.tab) && !admin) || (b.dataset.tab==='blocks' && !admin && !teacher) || (b.dataset.tab==='book' && teacher) || (b.dataset.tab==='my-slots' && !teacher); });
   $('refreshed').textContent=`Checked ${format(state.assessedAt)}`;
   if (state.warnings?.length) notify(state.warnings.join(' '), true);
   if(!$('filterDate').value && state.slots.length) $('filterDate').value=filterDisplay(dayOf(state.slots.slice().sort((a,b)=>Date.parse(a.start)-Date.parse(b.start))[0].start));
@@ -74,6 +94,7 @@ function render() {
   $('filterLanguage').value=language;
   renderSlots();
   renderBookings();
+  renderMySlots();
   $('conflictPanel').hidden=!(state.conflicts?.length);
   $('conflicts').innerHTML=(state.conflicts||[]).map(c=>{const b=state.bookings.find(b=>b.id===c.bookingId);return `<div class="conflict"><strong>${esc(b?.studentName || c.bookingId)} · ${esc(tutorName(c.tutorId))}</strong><p>${c.reasons.map(esc).join('<br>')}</p></div>`;}).join('');
   const tutors = state.tutors || [];
@@ -102,6 +123,16 @@ function form(id, handler) {
     finally{if(button)button.disabled=false;}
   });
 }
+$('mySlotDay').onchange=renderMySlots;
+$('closeSlotOff').onclick=()=>$('slotOffDialog').close();
+form('slotOffForm',async d=>{
+  try {
+    if(!slotOffSelection)throw new Error('Choose a slot first.');
+    if(!d.reason.trim())throw new Error('Please enter a reason.');
+    await api('/blocks','POST',{kind:'unavailable',start:slotOffSelection.start,end:slotOffSelection.end,reason:d.reason.trim()});
+    $('slotOffDialog').close();notify('Request sent. Unavailability is confirmed only after admin approval.');await refresh();
+  } catch(e) {$('slotOffError').textContent=e.message;throw e;}
+});
 form('loginForm',async data=>{await api('/login','POST',data);await boot();});
 form('tutorForm',async d=>{await api('/tutors','POST',{...d,parameters:JSON.parse(d.parameters||'{}'),languages:d.languages.split(',').map(s=>s.trim()).filter(Boolean),minAge:Number(d.minAge),maxAge:Number(d.maxAge),active:d.active==='true'});notify('Tutor saved.');await refresh();});
 form('availabilityForm',async d=>{await api('/availability','POST',{...d,start:localISO(d.start),end:localISO(d.end)});notify('Availability saved.');await refresh();});
@@ -131,6 +162,10 @@ document.addEventListener('click',async event=>{
   const d=button.dataset;
   try{
     if(d.tab)showTab(d.tab);
+    if(d.slotOff && state.user.role==='teacher') {
+      slotOffSelection=state.slots.find(s=>s.id===d.slotOff);if(!slotOffSelection)throw new Error('Slot changed. Refresh availability.');
+      $('slotOffForm').reset();$('slotOffError').textContent='';$('slotOffTime').textContent=format(slotOffSelection.start)+' to '+format(slotOffSelection.end);$('slotOffDialog').showModal();
+    }
     if(d.book){selectedSlot=state.slots.find(s=>s.id===d.book);requestId=crypto.randomUUID();$('selectedSlot').textContent=`${selectedSlot.language} · ${format(selectedSlot.start)} · ages ${selectedSlot.minAge}–${selectedSlot.maxAge}`;$('bookingTutor').innerHTML='<option value="">No preference — assign available tutor</option>'+selectedSlot.tutors.map(t=>`<option value="${esc(t.id)}">${esc(t.name)} · ${esc(t.type)}</option>`).join('');$('bookingForm').reset();$('bookingError').textContent='';$('bookDialog').showModal();}
     if(d.cancelBooking){const reason=prompt('Reason for cancelling this demo:');if(!reason)return;await api(`/bookings/${d.cancelBooking}/cancel`,'POST',{reason});notify('Booking cancelled.');await refresh();}
     if(d.reassign){reassignId=d.reassign;reassignOptions=(await api(`/bookings/${reassignId}/options`)).slots;if(!reassignOptions.length)throw new Error('No eligible replacement slots available. Add tutor availability first.');$('reassignSlot').innerHTML=reassignOptions.map(s=>`<option value="${esc(s.id)}">${esc(format(s.start))} · ${esc(s.language)}</option>`).join('');updateReassignTutors();$('reassignError').textContent='';$('reassignDialog').showModal();}
@@ -152,6 +187,6 @@ for(const id of ['tutorForm','slotForm']){const label=document.createElement('la
 ['bookingDemoDate','bookingCreatedDate','bookingSort'].forEach(id=>$(id).addEventListener('change',()=>state&&renderBookings()));
 $('clearBookingFilters').onclick=()=>{$('bookingDemoDate').value='';$('bookingCreatedDate').value='';$('bookingSort').value='start:asc';if(state)renderBookings();};
 $('logout').onclick=async()=>{await fetch('/api/logout',{method:'POST'});location.reload();};
-async function boot(){try{const me=await api('/me');if(!me.user){$('loginPanel').hidden=false;$('workspace').hidden=true;return;}await refresh();const requested=location.hash.slice(1);const allowed=me.user.role==='admin'?['book','bookings','blocks','admin','imports']:me.user.role==='teacher'?['bookings','blocks']:['book','bookings'];showTab(allowed.includes(requested)?requested:me.user.role==='teacher'?'blocks':'book');}catch(e){notify(e.message,true);}}
+async function boot(){try{const me=await api('/me');if(!me.user){$('loginPanel').hidden=false;$('workspace').hidden=true;return;}await refresh();const requested=location.hash.slice(1);const allowed=me.user.role==='admin'?['book','bookings','blocks','admin','imports']:me.user.role==='teacher'?['my-slots','bookings','blocks']:['book','bookings'];showTab(allowed.includes(requested)?requested:me.user.role==='teacher'?'my-slots':'book');}catch(e){notify(e.message,true);}}
 setInterval(()=>{if(state&&!document.hidden)refresh();},60000);
 boot();
