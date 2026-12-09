@@ -228,3 +228,24 @@ test('agent reservations need no student details and empty phones do not collide
  assert.equal((await h.call('/state')).data.bookings.length,2);
  assert.equal((await h.call('/bookings','POST',{id:'no-student-three-1234',slotId})).status,400);
 });
+
+test('tutors see only their eligible slots; slot time off remains bookable pending approval',async t=>{
+ const h=await harness(t),slotId=await setup(h,30);
+ await h.call('/tutors','POST',{id:'3',type:'demo',languages:['Hindi'],minAge:5,maxAge:12});
+ await h.call('/availability','POST',{tutorId:'3',start,end});
+ const mine=(await h.call('/state','GET',null,'2')).data;
+ assert.equal(mine.slots.length,1);assert.deepEqual(mine.slots[0].tutorIds,['2']);
+ assert.deepEqual(mine.slots[0].tutors.map(t=>t.id),['2']);assert.equal(mine.slots[0].remaining,1);
+ const request={kind:'unavailable',start:mine.slots[0].start,end:mine.slots[0].end,reason:'Appointment',tutorId:'3'};
+ assert.equal((await h.call('/blocks','POST',{...request,reason:'   '},'2')).status,400);
+ assert.equal((await h.call('/blocks','POST',request,'2')).status,200);
+ const pending=(await h.call('/state','GET',null,'2')).data;
+ const block=pending.blocks.find(b=>b.reason==='Appointment');assert.equal(block.status,'pending');assert.equal(block.tutorId,'2');
+ assert.equal(pending.slots.length,1);
+ assert.equal((await h.call('/blocks/'+block.id+'/review','POST',{decision:'approve'},'2')).status,403);
+ assert.equal((await h.call('/blocks/'+block.id+'/review','POST',{decision:'approve'})).status,200);
+ const approved=(await h.call('/state','GET',null,'2')).data;
+ assert.equal(approved.slots.length,0);assert.equal(approved.blocks.find(b=>b.id===block.id).status,'active');
+ const other=(await h.call('/state','GET',null,'3')).data;
+ assert.equal(other.slots.length,1);assert.equal(other.blocks.length,0);assert.deepEqual(other.slots[0].tutors.map(t=>t.id),['3']);
+});
