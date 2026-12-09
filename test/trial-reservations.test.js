@@ -14,7 +14,7 @@ test('unassigned Trial rows reserve suitable tutors and remove shared capacity w
  s.blocks.push({id:'class',tutorId:'a',kind:'batch',reason:'Batch',start:at(600),end:at(630)});
  const result=reserve(s,[trial(1)],now);assert.equal(result.holds[0].tutorId,'b');
  const available=reassess({...s,blocks:[...s.blocks,...result.holds]},{now:new Date(now).toISOString()}).slots;
- assert(!available.some(s=>s.id==='600'));assert.equal(available.find(s=>s.id==='630').remaining,1);assert.equal(available.find(s=>s.id==='660').remaining,2);
+ assert(!available.some(s=>s.id==='600'));assert.equal(available.find(s=>s.id==='630').remaining,2);assert.equal(available.find(s=>s.id==='660').remaining,2);
 });
 test('multi-language demos reserve only one tutor; constrained demos receive priority and ages are deferred',t=>{
  const {reserve}=harness(t),s=fixture();

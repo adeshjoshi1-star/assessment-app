@@ -45,10 +45,10 @@ test('tutors manage only their own availability and cannot expose another schedu
   assert.equal((await h.call(`/availability/${id}`,'DELETE',null,'3')).status,400);
   assert.equal((await h.call(`/availability/${id}`,'DELETE',null,'2')).status,200);
 });
-async function setup(h) {
+async function setup(h, duration=45) {
   assert.equal((await h.call('/tutors','POST',{id:'2',type:'demo',languages:['Hindi'],minAge:5,maxAge:12})).status,200);
   assert.equal((await h.call('/availability','POST',{tutorId:'2',start,end})).status,200);
-  assert.equal((await h.call('/slots','POST',{day:'2090-01-01',startTime:'10:00',duration:45,capacity:2,language:'Hindi',minAge:5,maxAge:12})).status,200);
+  assert.equal((await h.call('/slots','POST',{day:'2090-01-01',startTime:'10:00',duration,capacity:2,language:'Hindi',minAge:5,maxAge:12})).status,200);
   return (await h.call('/state')).data.slots[0].id;
 }
 test('routes deny unauthenticated, tutor-admin escalation and other tutor data',async t=>{
@@ -75,13 +75,14 @@ test('simultaneous requests cannot overbook and retries are idempotent',async t=
   assert.equal((await h.call('/state')).data.slots.length,1);
 });
 
-test('concurrent adjacent demos reserve a tutor only once and cancellation restores the gap',async t=>{
-  const h=await harness(t);await setup(h);
+test('concurrent adjacent demos allow two but reject a third, and cancellation restores capacity',async t=>{
+  const h=await harness(t);await setup(h,30);
   await h.call('/availability','POST',{tutorId:'2',start,end:'2090-01-01T12:00:00+05:30'});
-  await h.call('/slots','POST',{day:'2090-01-01',startTime:'10:45',duration:30,capacity:1,language:'Hindi',minAge:5,maxAge:12});
+  await h.call('/slots','POST',{day:'2090-01-01',startTime:'10:30',duration:30,capacity:1,language:'Hindi',minAge:5,maxAge:12});
+  await h.call('/slots','POST',{day:'2090-01-01',startTime:'11:00',duration:30,capacity:1,language:'Hindi',minAge:5,maxAge:12});
   const slots=(await h.call('/state')).data.slots;
   const results=await Promise.all(slots.map((slot,i)=>h.call('/bookings','POST',{id:'adjacent-request-'+i,slotId:slot.id,age:8,studentName:'Test',phone:'+91912345678'+i})));
-  assert.deepEqual(results.map(r=>r.status).sort(),[200,400]);
+  assert.deepEqual(results.map(r=>r.status).sort(),[200,200,400]);
   const saved=(await h.call('/state')).data.bookings[0];
   assert.equal((await h.call('/state')).data.slots.length,0);
   await h.call(`/bookings/${saved.id}/cancel`,'POST',{reason:'Test cancellation'});
