@@ -204,3 +204,26 @@ test('unassigned Trial holds protect public booking and keep student details pri
  h.setExternal({ready:true,warnings:[],blocks:[],unassigned:[]});assert.equal((await h.call('/state')).data.trialReservations.length,0);
  assert.equal((await fetch(h.url+'/public/slots').then(r=>r.json())).slots.length,1);
 });
+
+test('time off stays pending until admin approval; rejection leaves slots open',async t=>{
+ const h=await harness(t),slotId=await setup(h);
+ const off=await h.call('/blocks','POST',{start,end,kind:'unavailable',reason:'Away'},'2');
+ assert.equal((await h.call('/state')).data.blocks[0].status,'pending');
+ assert.equal((await h.call('/state')).data.slots.length,1);
+ assert.equal((await h.call(`/blocks/${off.data.id}/review`,'POST',{decision:'approve'},'2')).status,403);
+ assert.equal((await h.call(`/blocks/${off.data.id}/review`,'POST',{decision:'approve'})).status,200);
+ assert.equal((await h.call('/state')).data.slots.length,0);
+ await h.call(`/blocks/${off.data.id}`,'DELETE');
+ const rejected=await h.call('/blocks','POST',{start,end,kind:'unavailable',reason:'Away'},'2');
+ await h.call(`/blocks/${rejected.data.id}/review`,'POST',{decision:'reject'});
+ assert.equal((await h.call('/state')).data.slots.length,1);
+ assert.equal((await h.call(`/blocks/${rejected.data.id}/review`,'POST',{decision:'approve'})).status,400);
+});
+test('agent reservations need no student details and empty phones do not collide',async t=>{
+ const h=await harness(t),slotId=await setup(h);
+ await h.call('/tutors','POST',{id:'3',type:'demo',languages:['Hindi'],minAge:5,maxAge:12});
+ await h.call('/availability','POST',{tutorId:'3',start,end});
+ for(const id of ['no-student-one-1234','no-student-two-1234'])assert.equal((await h.call('/bookings','POST',{id,slotId})).status,200);
+ assert.equal((await h.call('/state')).data.bookings.length,2);
+ assert.equal((await h.call('/bookings','POST',{id:'no-student-three-1234',slotId})).status,400);
+});
