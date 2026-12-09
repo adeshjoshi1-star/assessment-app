@@ -74,3 +74,17 @@ test('acknowledged issues stay hidden while new issues and source schedules rema
   assert.deepEqual(muted.view().warnings,['Batch needs a tutor: New batch','1 ETE tutors need a matching assessment tutor login.']);
   assert.equal(muted.view().unmatched[0].externalId,'new-tutor');
 });
+
+test('new Telugu tutor outside original roster gets synced half-hour slots excluding classes',async t=>{
+ const h=harness(t),p=snapshot();h.set(p);await h.sync.refresh();
+ const state={tutors:[{id:'2',name:'Tutor A',type:'demo',languages:['Telugu'],active:true}],availability:[],blocks:[],bookings:[],slots:[]};
+ const effective=h.sync.apply(state).state;
+ const now=Date.parse(p.from+'T00:00:00+05:30');
+ require('../lib/weekly-demo-slots').extendPublishedSlots(state,now,effective.availability);
+ assert.equal(state.slots.length,4);assert(state.slots.every(s=>s.language==='Telugu'&&s.tutorIds.includes('2')));
+ const {reassess}=require('../lib/demo-scheduling');
+ const available=reassess(h.sync.apply(state).state,{now:new Date(now).toISOString(),language:'Telugu'}).slots;
+ assert.deepEqual(available.map(s=>s.start.slice(11,16)),['10:00','11:00','11:30']);
+ state.tutors[0].active=false;
+ assert.equal(reassess(h.sync.apply(state).state,{now:new Date(now).toISOString(),language:'Telugu'}).slots.length,0);
+});

@@ -90,7 +90,7 @@ function render() {
   if (state.warnings?.length) notify(state.warnings.join(' '), true);
   if(!$('filterDate').value && state.slots.length) $('filterDate').value=filterDisplay(dayOf(state.slots.slice().sort((a,b)=>Date.parse(a.start)-Date.parse(b.start))[0].start));
   const language = $('filterLanguage').value;
-  $('filterLanguage').innerHTML='<option value="">All languages</option>'+[...new Set(state.slots.map(s=>s.language))].sort().map(l=>`<option>${esc(l)}</option>`).join('');
+  $('filterLanguage').innerHTML='<option value="">All languages</option>'+[...new Set(['English','Hindi','Malayalam','Tamil','Telugu',...state.slots.map(s=>s.language)])].sort().map(l=>`<option>${esc(l)}</option>`).join('');
   $('filterLanguage').value=language;
   renderSlots();
   renderBookings();
