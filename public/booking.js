@@ -23,7 +23,7 @@ function showTab(tab) {
   document.querySelectorAll('[data-tab]').forEach(b => b.classList.toggle('selected', b.dataset.tab === tab));
 }
 function renderSlots() {
-  const lang = $('filterLanguage').value, age = $('filterAge').value, date = filterISO($('filterDate').value);
+  const lang = $('filterLanguage').value, age = '', date = filterISO($('filterDate').value);
   const slots = state.slots.filter(s => (!date || dayOf(s.start) === date) && (!lang || s.language === lang) && (!age || (Number(age)>=s.minAge && Number(age)<=s.maxAge)));
   $('slotCards').innerHTML = slots.length ? slots.sort((a,b) => Date.parse(a.start)-Date.parse(b.start)).map(s => `<article class="slot-card"><p class="eyebrow">${esc(s.language)} · AGES ${s.minAge}–${s.maxAge}</p><h2>${esc(format(s.start))}</h2><p>Until ${esc(format(s.end))}</p><p class="capacity">${s.remaining} ${s.remaining===1?'place':'places'} available</p><p>${s.tutors.length} eligible tutor${s.tutors.length===1?'':'s'}</p><button class="primary" data-book="${esc(s.id)}">Choose this slot</button></article>`).join('') : '<div class="empty"><h2>No available slots</h2><p>Try another date, language or age. Your admin may need to add tutor availability and slot capacity.</p></div>';
 }
@@ -148,7 +148,7 @@ $('reassignSlot').onchange=updateReassignTutors;
 $('closeReassign').onclick=()=>$('reassignDialog').close();
 form('reassignForm',async d=>{try{await api(`/bookings/${reassignId}/reassign`,'POST',d);$('reassignDialog').close();notify('Booking reassigned.');await refresh();}catch(e){$('reassignError').textContent=e.message;throw e;}});
 for(const id of ['tutorForm','slotForm']){const label=document.createElement('label');label.className='wide';label.textContent=id==='tutorForm'?'Additional eligibility (JSON, optional), e.g. {"level":["beginner","advanced"]}':'Additional requirements (JSON, optional), e.g. {"level":"beginner"}';const input=document.createElement('input');input.name='parameters';input.placeholder='{}';label.append(input);$(id).insertBefore(label,$(id).querySelector('button'));}
-['filterDate','filterLanguage','filterAge'].forEach(id=>$(id).addEventListener('input',()=>state&&renderSlots()));
+['filterDate','filterLanguage'].forEach(id=>$(id).addEventListener('input',()=>state&&renderSlots()));
 ['bookingDemoDate','bookingCreatedDate','bookingSort'].forEach(id=>$(id).addEventListener('change',()=>state&&renderBookings()));
 $('clearBookingFilters').onclick=()=>{$('bookingDemoDate').value='';$('bookingCreatedDate').value='';$('bookingSort').value='start:asc';if(state)renderBookings();};
 $('logout').onclick=async()=>{await fetch('/api/logout',{method:'POST'});location.reload();};
