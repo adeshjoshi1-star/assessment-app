@@ -44,3 +44,21 @@ test('short Trial dates and IST times parse; rescheduled records do not reserve 
  const r=operationalBlocks([{id:'a',name:'Tutor'}],[{row:1,tutor_name:'Tutor',date:'08/12/26',time:'7PM IST',demo_status:'Reschedule'}],new Date(now).toISOString(),now);
  assert.equal(r.blocks.length,0);
 });
+
+test('approved tutors use stable account IDs after display-name changes and repair published membership',()=>{
+ const now=Date.parse('2026-12-10T00:00:00+05:30');
+ const state={tutors:approved.roster.map(t=>({...t,name:'Short '+t.id,languages:['English'],type:'demo'})),slots:[]};
+ extendPublishedSlots(state,now);
+ const thursday=state.slots.filter(s=>s.start.startsWith('2026-12-10'));
+ assert.equal(thursday.length,17);
+ assert.equal(thursday.reduce((n,s)=>n+s.tutorIds.length,0),40);
+ const shared=thursday.find(s=>s.tutorIds.length>2);
+ shared.tutorIds=shared.tutorIds.slice(0,1);shared.capacity=1;shared.active=false;
+ const limited=thursday.find(s=>s!==shared && s.tutorIds.length>2);
+ limited.tutorIds=limited.tutorIds.slice(0,2);limited.capacity=1;
+ assert(extendPublishedSlots(state,now)>0);
+ assert(shared.tutorIds.length>2);assert.equal(shared.capacity,shared.tutorIds.length);assert.equal(shared.active,false);
+ assert(limited.tutorIds.length>2);assert.equal(limited.capacity,1);
+ assert.equal(extendPublishedSlots(state,now),0);
+});
+
