@@ -9,15 +9,17 @@ function fixture(){return {tutors:[{id:'a',name:'Tutor',type:'demo',languages:['
 test('demo break applies in both directions, releases after cancellation and permits exact boundary',()=>{
  const s=fixture(),now='2089-12-31T00:00:00Z';
  s.bookings.push(planBooking(s,{id:'one',agentId:'caller',slotId:'600',studentName:'Test',phone:'123456789',age:10},{now}));
- assert.deepEqual(reassess(s,{now}).slots.map(s=>s.id),['660']);
- assert.throws(()=>planBooking(s,{id:'two',agentId:'caller',slotId:'630',studentName:'Test',phone:'123456789',age:10},{now}),/unavailable/);
+ assert.deepEqual(reassess(s,{now}).slots.map(s=>s.id),['630','659','660','570']);
+ s.bookings.push(planBooking(s,{id:'two',agentId:'caller',slotId:'630'},{now}));
+ assert.equal(reassess(s,{now}).slots.length,0);
+ s.bookings[1].status='cancelled';
  s.bookings[0].status='cancelled';assert.equal(reassess(s,{now}).slots.length,5);
 });
-test('batch and individual lessons need no demo break; existing sheet demos do',()=>{
+test('batch lessons do not count toward the consecutive demo limit',()=>{
  const s=fixture(),now='2089-12-31T00:00:00Z';
  s.blocks=[{id:'class',tutorId:'a',kind:'batch',reason:'Class',start:at(570),end:at(600)}];
  assert(reassess(s,{now}).slots.some(s=>s.id==='600'));
- s.blocks[0].demo=true;assert(!reassess(s,{now}).slots.some(s=>s.id==='600'));
+ s.blocks[0].demo=true;assert(reassess(s,{now}).slots.some(s=>s.id==='600'));
  s.slots.find(s=>s.id==='660').tutorIds=['other'];assert(!reassess(s,{now}).slots.some(s=>s.id==='660'));
 });
 test('approved weekly allocation has 321 places, correct IST weekdays, no adjacent demos and idempotent publication',()=>{
@@ -62,3 +64,24 @@ test('approved tutors use stable account IDs after display-name changes and repa
  assert.equal(extendPublishedSlots(state,now),0);
 });
 
+
+for (const type of ['demo','full-time']) for (const order of [[600,630,660],[660,630,600],[600,660,630]]) {
+ test(`${type}: third consecutive demo rejected in order ${order}`,()=>{
+  const s=fixture(), now='2089-12-31T00:00:00Z';s.tutors[0].type=type;
+  for(const minute of order.slice(0,2))s.bookings.push(planBooking(s,{id:String(minute),agentId:'caller',slotId:String(minute)},{now}));
+  assert.throws(()=>planBooking(s,{id:'third',agentId:'caller',slotId:String(order[2])},{now}),/unavailable/);
+  assert.equal(reassess(s,{now}).conflicts.length,0);
+  s.bookings[0].status='cancelled';
+  assert(reassess(s,{now}).slots.some(s=>s.id===String(order[2])));
+ });
+}
+test('sheet holds and portal bookings share the two-demo limit with an exact 30-minute reset',()=>{
+ const s=fixture(),now='2089-12-31T00:00:00Z';
+ s.blocks.push({id:'sheet',tutorId:'a',kind:'other',reason:'Trial',demo:true,start:at(570),end:at(600)});
+ s.bookings.push(planBooking(s,{id:'portal',agentId:'caller',slotId:'600'},{now}));
+ assert(!reassess(s,{now}).slots.some(s=>s.id==='630'));
+ assert(!reassess(s,{now}).slots.some(s=>s.id==='659'));
+ assert(reassess(s,{now}).slots.some(s=>s.id==='660'));
+ s.bookings.push({id:'invalid-third',slotId:'630',tutorId:'a',start:at(630),end:at(660),status:'booked'});
+ assert.equal(reassess(s,{now}).conflicts.length,2);
+});
