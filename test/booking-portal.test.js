@@ -249,3 +249,25 @@ test('tutors see only their eligible slots; slot time off remains bookable pendi
  const other=(await h.call('/state','GET',null,'3')).data;
  assert.equal(other.slots.length,1);assert.equal(other.blocks.length,0);assert.deepEqual(other.slots[0].tutors.map(t=>t.id),['3']);
 });
+
+test('new bookings require 45 minutes notice including stale shared and signed-in requests', async t => {
+  const h = await harness(t);
+  const slotId = await setup(h, 30);
+  let now = Date.parse(start) - 45 * 60000;
+  t.mock.method(Date, 'now', () => now);
+  const shared = async () => (await (await fetch(h.url+'/public/slots')).json()).slots;
+  assert.ok((await shared()).some(s => s.id === slotId));
+  assert.ok((await h.call('/state')).data.slots.some(s => s.id === slotId));
+  now++;
+  assert.ok(!(await shared()).some(s => s.id === slotId));
+  assert.ok(!(await h.call('/state')).data.slots.some(s => s.id === slotId));
+  assert.ok((await h.call('/state','GET',null,'2')).data.slots.some(s => s.id === slotId));
+  const body = {id:'lead-time-request-123',slotId,callerName:'Surya',age:8};
+  const response = await fetch(h.url+'/public/bookings',{method:'POST',headers:{'Content-Type':'application/json','test-shared':'session-123456789'},body:JSON.stringify(body)});
+  assert.match((await response.json()).error,/45 minutes/);
+  assert.match((await h.call('/bookings','POST',body)).data.error,/45 minutes/);
+  now--;
+  assert.equal((await h.call('/bookings','POST',body)).status,200);
+  now++;
+  assert.equal((await h.call('/bookings','POST',body)).status,200);
+});
