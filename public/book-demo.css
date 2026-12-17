@@ -1,1 +1,16 @@
 dialog{width:min(620px,calc(100vw - 32px));max-height:90vh;overflow:auto;border:1px solid #d8e1ec;border-radius:16px;padding:24px;color:var(--text-primary,#172332);background:var(--bg-card,#fff)}dialog::backdrop{background:#14283b99}.dialog-header{display:flex;justify-content:space-between;align-items:center;gap:16px}.dialog-header h2{margin:0}.muted{color:#526170}.slot-card h2{font-size:1.25rem}#error{color:#b42318}#confirmation{border:2px solid #26845a}button:disabled{opacity:.65;cursor:wait}footer{padding:24px;text-align:center;color:#526170}#reference{overflow-wrap:anywhere}
+
+#date {display:flex;align-items:center;justify-content:space-between;gap:10px;padding:11px;border-radius:var(--radius-xs);color:var(--text);font:inherit}
+#date::after {content:"";width:14px;height:13px;border:1.5px solid currentColor;border-radius:3px;background:linear-gradient(currentColor,currentColor) 0 3px/100% 1.5px no-repeat}
+#calendar {box-sizing:border-box;width:min(380px,calc(100vw - 20px));padding:clamp(12px,4vw,20px);margin:auto}
+#calendar h2 {font-size:1.1rem}
+.monthBar {display:flex;align-items:center;justify-content:space-between;margin:12px 0}
+.weekNames,#days {display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px;text-align:center}
+.weekNames {font-size:.8rem;font-weight:600;color:#566174;margin-bottom:6px}
+#calendar button {padding:0;border:0;border-radius:9px;min-width:0;background:#eef3f8;color:#172332;font-weight:600;height:42px}
+#calendar button:not([data-day]) {width:38px;height:38px;font-size:1.35rem}
+#calendar button:disabled {background:transparent;color:#9399a3;opacity:1;cursor:default}
+#calendar button:enabled:hover {background:#d9e5f2}
+#calendar button[aria-pressed=true] {background:#244d78;color:white}
+#calendar button:focus-visible,#date:focus-visible {outline:2px solid #3877b7;outline-offset:1px}
+#calendar p {font-size:.82rem;margin:14px 0 0}
