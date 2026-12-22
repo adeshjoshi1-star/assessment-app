@@ -4,8 +4,9 @@
     "builder": "RAILPACK"
   },
   "deploy": {
-    "startCommand": "node server.js",
+    "startCommand": "node supervise.js",
     "healthcheckPath": "/api/health",
-    "healthcheckTimeout": 120
+    "healthcheckTimeout": 120,
+    "restartPolicyType": "ALWAYS"
   }
 }
