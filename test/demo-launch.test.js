@@ -41,7 +41,23 @@ test('short Trial dates and IST times parse; rescheduled records do not reserve 
  assert.equal(sheetStart({date:'8/12/26',time:'3.00 PM IST'}),'2026-12-08T15:00:00+05:30');
  assert.equal(sheetStart({date:'2026-12-08 10:30:00',time:'4:00 PM IST'}),'2026-12-08T16:00:00+05:30');
  assert.equal(sheetStart({date:'2026-12-08 16:00:00',time:'9:30 PM IST'}),'2026-12-08T21:30:00+05:30');
- assert.equal(sheetStart({date:'12/08/2026',time:'7:30 PM IST'}),'2026-12-08T19:30:00+05:30');
+ assert.equal(sheetStart({date:'08/12/2026',time:'7:30 PM IST'}),'2026-12-08T19:30:00+05:30');
+ assert.equal(sheetStart({date:'12/08/2026',time:'7:30 PM IST'}),'2026-08-12T19:30:00+05:30');
+});
+test('Trial dates with either year length block only the scheduled demo and preserve pending rows',()=>{
+ const now=Date.parse('2026-12-22T10:00:00Z');
+ for (const year of ['26','2026']) {
+   const rows=[
+     {row:1,date:'22/12/'+year,time:'6:30 PM IST',tutor_name:'Tutor'},
+     {row:2,date:'29/12/'+year,time:'2:00 PM IST',student_name:'Student',tutor_name:''}
+   ];
+   const result=operationalBlocks([{id:'a',name:'Tutor'}],rows,new Date(now).toISOString(),now);
+   assert.deepEqual(result.warnings,[]);
+   assert.deepEqual(result.blocks.map(b=>[b.start,b.end]),[['2026-12-22T18:30:00+05:30','2026-12-22T13:30:00.000Z']]);
+   assert.deepEqual(result.unassigned.map(b=>b.start),['2026-12-29T14:00:00+05:30']);
+ }
+});
+test('rescheduled Trial dates do not block tutors',()=>{
  const now=Date.parse('2026-12-08T10:00:00Z');
  const r=operationalBlocks([{id:'a',name:'Tutor'}],[{row:1,tutor_name:'Tutor',date:'08/12/26',time:'7PM IST',demo_status:'Reschedule'}],new Date(now).toISOString(),now);
  assert.equal(r.blocks.length,0);
